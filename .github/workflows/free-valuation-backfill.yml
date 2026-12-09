@@ -1,5 +1,7 @@
 name: Free valuation backfill - Siyuan Electric
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: '30 22 * * 1-5'
