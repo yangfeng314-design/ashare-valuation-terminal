@@ -57,7 +57,8 @@ def validate_file(csv_path: str | Path, start: str, end: str) -> dict:
     for field in ("peTTM", "pbMRQ"):
         values = pd.to_numeric(df[field], errors="coerce")
         sample = values[np.isfinite(values) & (values > 0)]
-        latest = sample.iloc[-1] if len(sample) and len(df) else None
+        last_value = values.iloc[-1] if len(values) else np.nan
+        latest = float(last_value) if np.isfinite(last_value) and last_value > 0 else None
         valuation[field] = {
             "positive_sample_count": int(len(sample)),
             "excluded_nonpositive_or_missing": int(len(df) - len(sample)),
