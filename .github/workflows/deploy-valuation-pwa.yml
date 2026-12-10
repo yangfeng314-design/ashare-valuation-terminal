@@ -1,0 +1,70 @@
+name: Build and deploy A-share valuation PWA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'cloud_fetch/build_web_data.py'
+      - 'cloud_fetch/fetch_siyuan.py'
+      - 'cloud_fetch/validate_siyuan.py'
+      - 'cloud_fetch/probe_eastmoney_datacenter.py'
+      - '.github/workflows/deploy-valuation-pwa.yml'
+  schedule:
+    - cron: '30 23 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install free data clients
+        run: python -m pip install --upgrade pip baostock pandas 'exchange-calendars>=4.5,<5' requests
+      - name: Fetch BaoStock 10-year daily history
+        run: python cloud_fetch/fetch_siyuan.py --code 002028 --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
+      - name: Validate BaoStock coverage
+        run: python cloud_fetch/validate_siyuan.py --csv cloud_fetch/output/002028_valuation_daily.csv --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
+      - name: Fetch Eastmoney daily valuation history
+        continue-on-error: true
+        run: python cloud_fetch/probe_eastmoney_datacenter.py
+      - name: Build static site and real data payload
+        run: |
+          mkdir -p site
+          cp -R web/. site/
+          python cloud_fetch/build_web_data.py --output site/data/002028.json
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Keep a downloadable build artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: valuation-pwa-build-${{ github.run_id }}
+          path: site
+          if-no-files-found: warn
+          retention-days: 30

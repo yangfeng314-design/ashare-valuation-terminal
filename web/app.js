@@ -1,0 +1,243 @@
+const DATA_URL = "./data/002028.json";
+const NS = "http://www.w3.org/2000/svg";
+const configs = {
+  pe_ttm: {
+    label: "PE-TTM",
+    unit: "倍",
+    keys: { baostock: "pe_ttm_baostock", eastmoney: "pe_ttm_eastmoney" },
+    defaultSource: "baostock",
+    note: "滚动市盈率（TTM）。BaoStock覆盖2016年以来；东方财富辅助序列从2018年开始。"
+  },
+  pe_static: {
+    label: "静态 PE",
+    unit: "倍",
+    keys: { eastmoney: "pe_static_eastmoney" },
+    defaultSource: "eastmoney",
+    note: "东方财富 PE_LAR，按最近年度报告口径的静态市盈率。2018年以前暂无该来源数据。"
+  },
+  pb: {
+    label: "PB-MRQ",
+    unit: "倍",
+    keys: { baostock: "pb_mrq_baostock", eastmoney: "pb_mrq_eastmoney" },
+    defaultSource: "baostock",
+    note: "市净率（MRQ）。BaoStock与东方财富在部分历史时段存在系统性差异，请通过来源选择查看，不拼接两条序列。"
+  }
+};
+const sourceNames = { baostock: "BaoStock", eastmoney: "东方财富数据中心" };
+let dataset = null;
+let metric = "pe_ttm";
+let source = "baostock";
+let rangeYears = 10;
+let startOverride = null;
+let endOverride = null;
+let visibleRecords = [];
+let deferredInstall = null;
+
+const $ = (id) => document.getElementById(id);
+const num = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
+const format = (v) => v == null ? "—" : Number(v).toFixed(2) + "倍";
+const dateObj = (s) => new Date(s + "T00:00:00Z");
+const iso = (d) => d.toISOString().slice(0,10);
+
+function metricValue(row, m = metric, s = source) {
+  const key = configs[m].keys[s];
+  return key ? num(row[key]) : null;
+}
+function median(values) {
+  if (!values.length) return null;
+  const a = [...values].sort((x,y)=>x-y);
+  const mid = Math.floor(a.length/2);
+  return a.length % 2 ? a[mid] : (a[mid-1]+a[mid])/2;
+}
+function stats(rows, m, s) {
+  const valid = rows.map(r=>metricValue(r,m,s)).filter(v=>v != null && v > 0);
+  if (!valid.length) return {valid:[],min:null,med:null,max:null,percentile:null,last:null};
+  const last = valid[valid.length-1];
+  return {
+    valid, min:Math.min(...valid), med:median(valid), max:Math.max(...valid),
+    percentile: valid.filter(v=>v<=last).length/valid.length*100, last
+  };
+}
+function getRange() {
+  const all = dataset.records;
+  const lastDate = endOverride || all[all.length-1].date;
+  const firstDate = startOverride || iso(new Date(dateObj(lastDate).getTime()-rangeYears*365.25*86400000));
+  return {start:firstDate,end:lastDate};
+}
+function rowsInRange() {
+  const r = getRange();
+  return dataset.records.filter(x=>x.date>=r.start && x.date<=r.end);
+}
+function currentRows() { return dataset.records; }
+
+function setMetric(next) {
+  metric = next;
+  source = configs[metric].defaultSource;
+  document.querySelectorAll("[data-metric]").forEach(el=>el.classList.toggle("active",el.dataset.metric===metric));
+  renderSourceOptions();
+  render();
+}
+function renderSourceOptions() {
+  const select = $("sourceSelect");
+  const keys = Object.keys(configs[metric].keys);
+  select.innerHTML = "";
+  keys.forEach(k=>{
+    const opt=document.createElement("option");
+    opt.value=k; opt.textContent=sourceNames[k]; select.appendChild(opt);
+  });
+  select.value=source;
+  select.disabled=keys.length===1;
+}
+function drawChart(rows, values) {
+  const svg=$("valuationChart");
+  svg.replaceChildren();
+  const W=1000,H=360,L=72,R=20,T=18,B=42;
+  const valid=rows.map((r,i)=>({r,v:values[i],i})).filter(x=>x.v!=null && x.v>0);
+  if (!valid.length) {
+    $("chartLoading").hidden=false; $("chartLoading").textContent="所选区间暂无有效数据";
+    svg.hidden=true; return;
+  }
+  $("chartLoading").hidden=true; svg.hidden=false;
+  let min=Math.min(...valid.map(x=>x.v)), max=Math.max(...valid.map(x=>x.v));
+  if (min===max) { min*=.9; max*=1.1; }
+  const pad=(max-min)*.12; min=Math.max(0,min-pad); max+=pad;
+  const x=(i)=>L+(rows.length<=1?0:i/(rows.length-1))*(W-L-R);
+  const y=(v)=>T+(max-v)/(max-min)*(H-T-B);
+  const add=(tag,attrs,text)=>{
+    const el=document.createElementNS(NS,tag);
+    Object.entries(attrs||{}).forEach(([k,v])=>el.setAttribute(k,v));
+    if(text!=null) el.textContent=text;
+    svg.appendChild(el); return el;
+  };
+  for(let k=0;k<=4;k++){
+    const val=min+(max-min)*k/4, yy=y(val);
+    add("line",{x1:L,y1:yy,x2:W-R,y2:yy,class:"svg-grid"});
+    add("text",{x:L-12,y:yy+4,"text-anchor":"end",class:"svg-axis"},val.toFixed(1));
+  }
+  const tickCount=5;
+  for(let k=0;k<tickCount;k++){
+    const idx=Math.round(k*(rows.length-1)/(tickCount-1));
+    if(rows[idx]) add("text",{x:x(idx),y:H-12,"text-anchor":"middle",class:"svg-axis"},rows[idx].date.slice(0,7));
+  }
+  let segments=[], current=[];
+  rows.forEach((row,i)=>{
+    const v=values[i];
+    if(v==null || v<=0){ if(current.length) segments.push(current); current=[]; return; }
+    current.push([x(i),y(v)]);
+  });
+  if(current.length) segments.push(current);
+  segments.forEach(seg=>{
+    const d=seg.map((p,i)=>(i?"L":"M")+p[0].toFixed(2)+","+p[1].toFixed(2)).join(" ");
+    add("path",{d,class:"svg-line"});
+  });
+  const last=valid[valid.length-1];
+  add("circle",{cx:x(last.i),cy:y(last.v),r:5,class:"svg-point"});
+  const overlay=add("rect",{x:L,y:T,width:W-L-R,height:H-T-B,fill:"transparent"});
+  overlay.style.cursor="crosshair";
+  overlay.addEventListener("mousemove",(event)=>{
+    const rect=svg.getBoundingClientRect();
+    const localX=(event.clientX-rect.left)/rect.width*W;
+    const ratio=Math.max(0,Math.min(1,(localX-L)/(W-L-R)));
+    const idx=Math.round(ratio*(rows.length-1));
+    let best=null, dist=Infinity;
+    for(let j=Math.max(0,idx-15);j<Math.min(rows.length,idx+16);j++){
+      if(values[j]==null) continue;
+      const d=Math.abs(j-idx);
+      if(d<dist){dist=d;best=j;}
+    }
+    if(best==null) return;
+    const pointX=event.clientX-rect.left;
+    const tip=$("chartTooltip");
+    tip.hidden=false;
+    tip.style.left=Math.min(Math.max(8,pointX+12),rect.width-140)+"px";
+    tip.style.top="18px";
+    tip.textContent=rows[best].date+" · "+format(values[best]);
+  });
+  overlay.addEventListener("mouseleave",()=>{$("chartTooltip").hidden=true;});
+}
+
+function renderCards() {
+  const mappings=[
+    ["pe_ttm","cardPeTtm","cardPePct","baostock"],
+    ["pe_static","cardPeStatic","cardPeStaticPct","eastmoney"],
+    ["pb","cardPb","cardPbPct","baostock"]
+  ];
+  mappings.forEach(([m,valueId,pctId,s])=>{
+    const all=dataset.records;
+    const st=stats(all,m,s);
+    $(valueId).textContent=format(st.last);
+    $(pctId).textContent=st.percentile==null?"暂无分位":st.percentile.toFixed(1)+"%";
+  });
+}
+function render() {
+  const cfg=configs[metric], rows=rowsInRange(), values=rows.map(r=>metricValue(r));
+  const st=stats(rows,metric,source);
+  $("chartMetricLabel").textContent=cfg.label;
+  $("chartCurrent").textContent=format(st.last);
+  $("chartSource").textContent=sourceNames[source];
+  $("chartPercentile").textContent=st.percentile==null?"暂无":st.percentile.toFixed(1)+"%";
+  $("statMin").textContent=st.min==null?"—":format(st.min);
+  $("statMedian").textContent=st.med==null?"—":format(st.med);
+  $("statMax").textContent=st.max==null?"—":format(st.max);
+  $("statCount").textContent=st.valid.length.toLocaleString("zh-CN");
+  $("legendText").textContent=sourceNames[source]+" · "+cfg.label;
+  $("methodText").textContent=cfg.note;
+  $("methodMeta").textContent="样本数 "+st.valid.length+" · 区间 "+(rows[0]?.date||"—")+" 至 "+(rows[rows.length-1]?.date||"—")+" · 缺失值不填充";
+  drawChart(rows,values);
+  const r=getRange();
+  $("startDate").value=r.start; $("endDate").value=r.end;
+}
+function renderSourceNotes() {
+  const r=dataset.records;
+  $("latestDate").textContent=r[r.length-1].date;
+  $("dataStatus").textContent=r.length.toLocaleString("zh-CN")+"条日频记录已加载";
+  $("methodMeta").textContent="BaoStock 2016-12-09起 · 东方财富 2018-01-02起";
+}
+function wire() {
+  document.querySelectorAll(".metric-card,.tab").forEach(el=>el.addEventListener("click",()=>setMetric(el.dataset.metric)));
+  document.querySelectorAll("[data-range]").forEach(el=>el.addEventListener("click",()=>{
+    rangeYears=Number(el.dataset.range); startOverride=null; endOverride=null;
+    document.querySelectorAll("[data-range]").forEach(x=>x.classList.toggle("active",x===el));
+    render();
+  }));
+  $("sourceSelect").addEventListener("change",e=>{source=e.target.value;render();});
+  $("applyDates").addEventListener("click",()=>{
+    const s=$("startDate").value,e=$("endDate").value;
+    if(!s||!e||s>e){$("methodText").textContent="日期区间无效，请检查开始日期和结束日期。";return;}
+    startOverride=s;endOverride=e;
+    document.querySelectorAll("[data-range]").forEach(x=>x.classList.remove("active"));
+    render();
+  });
+  $("resetDates").addEventListener("click",()=>{
+    startOverride=null;endOverride=null;rangeYears=10;
+    document.querySelectorAll("[data-range]").forEach(x=>x.classList.toggle("active",x.dataset.range==="10"));
+    render();
+  });
+  $("searchForm").addEventListener("submit",e=>{
+    e.preventDefault();
+    const code=$("stockSearch").value.trim();
+    $("searchHint").textContent=code==="002028"||code==="思源电气"?"已定位：思源电气（002028）":"当前首阶段仅开放思源电气（002028），其他股票数据尚未接入。";
+  });
+}
+async function init() {
+  try {
+    const res=await fetch(DATA_URL,{cache:"no-cache"});
+    if(!res.ok) throw new Error("数据文件加载失败");
+    dataset=await res.json();
+    renderSourceOptions(); wire(); renderCards(); renderSourceNotes(); render();
+  } catch(err) {
+    $("chartLoading").textContent="数据暂时无法加载，请稍后重试。";
+    $("dataStatus").textContent="数据加载失败";
+    console.error(err);
+  }
+}
+window.addEventListener("beforeinstallprompt",e=>{
+  e.preventDefault(); deferredInstall=e; $("installButton").hidden=false;
+});
+$("installButton").addEventListener("click",async()=>{
+  if(!deferredInstall) return;
+  deferredInstall.prompt(); await deferredInstall.userChoice;
+  deferredInstall=null; $("installButton").hidden=true;
+});
+if("serviceWorker" in navigator) window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
+init();

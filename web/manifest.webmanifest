@@ -1,0 +1,19 @@
+{
+  "name": "A股估值终端",
+  "short_name": "A股估值",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#14243a",
+  "description": "A股个股历史估值与估值分位查询",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
