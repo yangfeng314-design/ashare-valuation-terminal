@@ -1,4 +1,4 @@
-name: Secondary valuation source probe - AKShare Baidu
+name: Secondary valuation source probe - AKShare Baidu and Eastmoney
 
 on:
   push:
@@ -6,6 +6,8 @@ on:
     paths:
       - 'cloud_fetch/probe_akshare_baidu.py'
       - 'cloud_fetch/compare_akshare_baostock.py'
+      - 'cloud_fetch/probe_eastmoney_datacenter.py'
+      - 'cloud_fetch/compare_eastmoney_baostock.py'
       - '.github/workflows/akshare-secondary-source-probe.yml'
   workflow_dispatch:
 
@@ -30,19 +32,27 @@ jobs:
         if: always()
         continue-on-error: true
         run: python cloud_fetch/validate_siyuan.py --csv cloud_fetch/output/002028_valuation_daily.csv --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
-      - name: Probe independent historical valuation source
+      - name: Probe Eastmoney daily valuation history
+        if: always()
+        continue-on-error: true
+        run: python cloud_fetch/probe_eastmoney_datacenter.py
+      - name: Compare Eastmoney with BaoStock
+        if: always()
+        continue-on-error: true
+        run: python cloud_fetch/compare_eastmoney_baostock.py
+      - name: Probe Baidu sampled valuation history
         if: always()
         continue-on-error: true
         run: python cloud_fetch/probe_akshare_baidu.py
-      - name: Compare same-date valuation samples
+      - name: Compare Baidu samples with BaoStock
         if: always()
         continue-on-error: true
         run: python cloud_fetch/compare_akshare_baostock.py
-      - name: Upload raw responses and comparison report
+      - name: Upload raw responses and comparison reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: akshare-secondary-source-probe-${{ github.run_id }}
+          name: secondary-valuation-source-probe-${{ github.run_id }}
           path: |
             cloud_fetch/output/*
             cloud_fetch/secondary_source_output/*
