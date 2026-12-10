@@ -1,0 +1,35 @@
+name: Secondary valuation source probe - AKShare Baidu
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloud_fetch/probe_akshare_baidu.py'
+      - '.github/workflows/akshare-secondary-source-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install AKShare
+        run: python -m pip install --upgrade pip akshare
+      - name: Probe independent historical valuation source
+        continue-on-error: true
+        run: python cloud_fetch/probe_akshare_baidu.py
+      - name: Upload probe response and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: akshare-secondary-source-probe-${{ github.run_id }}
+          path: cloud_fetch/secondary_source_output/*
+          if-no-files-found: warn
+          retention-days: 30
