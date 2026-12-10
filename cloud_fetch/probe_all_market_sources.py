@@ -142,6 +142,65 @@ def index_probe() -> dict:
     return out
 
 
+def deep_coverage_probe() -> dict:
+    """Probe paginated SH/SZ/BSE lists and historical SW index valuation."""
+    out = {"eastmoney_exchange_lists": {}, "sw_index_daily_analysis": {}}
+    session = requests.Session()
+    for label, fs in [
+        ("sh_sz_a_shares", "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"),
+        ("bse_candidate", "m:0+t:81"),
+    ]:
+        rows, total, pages, errors = [], None, 0, []
+        for page in range(1, 61):
+            params = {"pn": str(page), "pz": "100", "po": "1", "np": "1",
+                      "fltt": "2", "invt": "2", "fid": "f3",
+                      "fs": fs, "fields": "f12,f13,f14"}
+            try:
+                response = session.get(CLIST_URL, params=params, headers=HEADERS, timeout=20)
+                response.raise_for_status()
+                data = (response.json().get("data") or {})
+                diff = data.get("diff") or []
+                page_rows = list(diff.values()) if isinstance(diff, dict) else diff
+                if total is None:
+                    total = data.get("total")
+                if not page_rows:
+                    break
+                rows.extend(page_rows)
+                pages += 1
+                if len(rows) >= int(total or 0) or len(page_rows) < 100:
+                    break
+                time.sleep(0.2)
+            except Exception as exc:
+                errors.append(repr(exc))
+                break
+        codes = [str(x.get("f12", "")) for x in rows if x.get("f12")]
+        out["eastmoney_exchange_lists"][label] = {
+            "filter": fs, "reported_total": total, "rows_fetched": len(rows),
+            "unique_codes": len(set(codes)), "duplicate_code_count": len(codes)-len(set(codes)),
+            "pages_fetched": pages, "sample": rows[:3], "errors": errors,
+            "complete_by_reported_total": bool(total is not None and len(rows)==int(total)),
+        }
+    fn = getattr(ak, "index_analysis_daily_sw", None)
+    if fn is None:
+        out["sw_index_daily_analysis"] = {"available": False}
+    else:
+        out["sw_index_daily_analysis"] = {"available": True,
+            "signature": str(inspect.signature(fn)), "dates": {}}
+        for date in ["20261209", "20201209", "20161209"]:
+            try:
+                df = fn(symbol="市场表征", start_date=date, end_date=date)
+                out["sw_index_daily_analysis"]["dates"][date] = {
+                    "status": "success", **_frame_summary(df),
+                    "has_pe": any("市盈率" in str(c) or "PE" in str(c).upper() for c in df.columns),
+                    "has_pb": any("市净率" in str(c) or "PB" in str(c).upper() for c in df.columns),
+                }
+            except Exception as exc:
+                out["sw_index_daily_analysis"]["dates"][date] = {
+                    "status": "error", "error": repr(exc)}
+            time.sleep(0.5)
+    return out
+
+
 def main():
     report = {
         "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -154,7 +213,7 @@ def main():
     for code in SAMPLE_CODES:
         report["eastmoney_samples"].append(eastmoney_probe(code))
         time.sleep(0.35)
-    report["index_valuation"] = index_probe()
+    report["index_valuation"] = index_probe()\n    report["deep_coverage"] = deep_coverage_probe()
     output = OUT / "universe_source_probe.json"
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print(json.dumps({
@@ -163,7 +222,7 @@ def main():
         "eastmoney": [{"code": x["code"], "status": x["status"], "count": x.get("count")}
                       for x in report["eastmoney_samples"]],
         "index_functions": report["index_valuation"]["functions"],
-        "related_index_functions": report["index_valuation"]["available_related_functions"],
+        "related_index_functions": report["index_valuation"]["available_related_functions"],\n        "deep_coverage": report["deep_coverage"],
     }, ensure_ascii=False, indent=2, default=str))
 
 
