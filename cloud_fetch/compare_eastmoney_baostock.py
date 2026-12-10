@@ -34,6 +34,8 @@ def summarize(df: pd.DataFrame, em_col: str, bao_col: str) -> dict:
         "mean_absolute_difference": round(float(abs_diff.mean()), 6),
         "median_absolute_difference": round(float(abs_diff.median()), 6),
         "maximum_absolute_difference": round(float(abs_diff.max()), 6),
+        "mean_absolute_pct_difference": round(float((abs_diff / df[bao_col].abs().replace(0, np.nan)).mean() * 100), 6),
+        "median_absolute_pct_difference": round(float((abs_diff / df[bao_col].abs().replace(0, np.nan)).median() * 100), 6),
         "within_0_01_count": int((abs_diff <= 0.01).sum()),
         "within_0_01_pct": round(float((abs_diff <= 0.01).mean() * 100), 3),
     }
@@ -61,7 +63,7 @@ def main():
     for metric, candidates, bao_col in [
         ("PE-TTM", ["PE_TTM"], "peTTM"),
         ("PB-MRQ", ["PB_MRQ"], "pbMRQ"),
-        ("PE-static-or-LYR", ["PE_LYR", "PE_STATIC", "PE"], None),
+        ("PE-static-or-LYR", ["PE_LAR", "PE_LYR", "PE_STATIC", "PE"], None),
     ]:
         em_col = find_column(em, candidates)
         if not em_col:
@@ -87,6 +89,38 @@ def main():
             "comparison": summarize(m, em_col, bao_col),
             "comparison_file": path.name,
         }
+    # Static PE has no BaoStock equivalent in this project. Cross-check Eastmoney
+    # PE_LAR against Baidu's sparse static-PE samples only on exact shared dates.
+    static_col = find_column(em, ["PE_LAR"])
+    baidu_static_path = OUT / "baidu_pe_static.csv"
+    if static_col and baidu_static_path.exists():
+        baidu_static = pd.read_csv(baidu_static_path, parse_dates=["date"])
+        em_static = em[["date", static_col]].copy()
+        em_static[static_col] = pd.to_numeric(em_static[static_col], errors="coerce")
+        static_match = baidu_static.merge(em_static, on="date", how="inner").dropna(subset=["value", static_col])
+        static_match["absolute_difference"] = (static_match["value"] - static_match[static_col]).abs()
+        static_match["absolute_pct_difference"] = (
+            static_match["absolute_difference"] / static_match[static_col].abs().replace(0, np.nan) * 100
+        )
+        static_match.to_csv(
+            OUT / "eastmoney_pe_lar_vs_baidu_static_exact_date_comparison.csv",
+            index=False, encoding="utf-8-sig"
+        )
+        report["static_pe_secondary_check"] = {
+            "eastmoney_field": str(static_col),
+            "baidu_sample_count": int(len(baidu_static)),
+            "exact_date_match_count": int(len(static_match)),
+            "date_start": static_match["date"].min().date().isoformat() if len(static_match) else None,
+            "date_end": static_match["date"].max().date().isoformat() if len(static_match) else None,
+            "median_absolute_difference": round(float(static_match["absolute_difference"].median()), 6) if len(static_match) else None,
+            "mean_absolute_difference": round(float(static_match["absolute_difference"].mean()), 6) if len(static_match) else None,
+            "median_absolute_pct_difference": round(float(static_match["absolute_pct_difference"].median()), 6) if len(static_match) else None,
+            "within_1pct_count": int((static_match["absolute_pct_difference"] <= 1).sum()),
+            "within_1pct_pct": round(float((static_match["absolute_pct_difference"] <= 1).mean() * 100), 3) if len(static_match) else None,
+            "comparison_file": "eastmoney_pe_lar_vs_baidu_static_exact_date_comparison.csv",
+            "note": "Baidu static PE is sampled every 5 calendar days; only exact same-date observations are compared."
+        }
+
     (OUT / "eastmoney_comparison_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
