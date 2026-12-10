@@ -36,14 +36,14 @@ jobs:
         if: always()
         continue-on-error: true
         run: python cloud_fetch/probe_eastmoney_datacenter.py
-      - name: Compare Eastmoney with BaoStock
-        if: always()
-        continue-on-error: true
-        run: python cloud_fetch/compare_eastmoney_baostock.py
       - name: Probe Baidu sampled valuation history
         if: always()
         continue-on-error: true
         run: python cloud_fetch/probe_akshare_baidu.py
+      - name: Compare Eastmoney with BaoStock and Baidu static PE
+        if: always()
+        continue-on-error: true
+        run: python cloud_fetch/compare_eastmoney_baostock.py
       - name: Compare Baidu samples with BaoStock
         if: always()
         continue-on-error: true
