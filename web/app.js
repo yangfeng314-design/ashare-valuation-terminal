@@ -91,13 +91,19 @@ function renderSourceOptions() {
 function drawChart(rows, values) {
   const svg=$("valuationChart");
   svg.replaceChildren();
+  svg.removeAttribute("hidden");
+  svg.style.display = "block";
+  svg.style.visibility = "visible";
+  svg.style.width = "100%";
+  svg.style.height = "100%";
+  svg.setAttribute("viewBox", "0 0 1000 360");
   const W=1000,H=360,L=72,R=20,T=18,B=42;
   const valid=rows.map((r,i)=>({r,v:values[i],i})).filter(x=>x.v!=null && x.v>0);
   if (!valid.length) {
     $("chartLoading").hidden=false; $("chartLoading").textContent="所选区间暂无有效数据";
-    svg.hidden=true; return;
+    svg.style.display="none"; svg.hidden=true; return;
   }
-  $("chartLoading").hidden=true; svg.hidden=false;
+  $("chartLoading").hidden=true; svg.hidden=false; svg.style.display="block";
   let min=Math.min(...valid.map(x=>x.v)), max=Math.max(...valid.map(x=>x.v));
   if (min===max) { min*=.9; max*=1.1; }
   const pad=(max-min)*.12; min=Math.max(0,min-pad); max+=pad;
