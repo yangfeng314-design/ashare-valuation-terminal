@@ -164,7 +164,7 @@ def main():
                       for x in report["eastmoney_samples"]],
         "index_functions": report["index_valuation"]["functions"],
         "related_index_functions": report["index_valuation"]["available_related_functions"],
-    }, ensure_ascii=False, indent=2))
+    }, ensure_ascii=False, indent=2, default=str))
 
 
 if __name__ == "__main__":
