@@ -213,7 +213,8 @@ def main():
     for code in SAMPLE_CODES:
         report["eastmoney_samples"].append(eastmoney_probe(code))
         time.sleep(0.35)
-    report["index_valuation"] = index_probe()\n    report["deep_coverage"] = deep_coverage_probe()
+    report["index_valuation"] = index_probe()
+    report["deep_coverage"] = deep_coverage_probe()
     output = OUT / "universe_source_probe.json"
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     print(json.dumps({
@@ -222,7 +223,8 @@ def main():
         "eastmoney": [{"code": x["code"], "status": x["status"], "count": x.get("count")}
                       for x in report["eastmoney_samples"]],
         "index_functions": report["index_valuation"]["functions"],
-        "related_index_functions": report["index_valuation"]["available_related_functions"],\n        "deep_coverage": report["deep_coverage"],
+        "related_index_functions": report["index_valuation"]["available_related_functions"],
+        "deep_coverage": report["deep_coverage"],
     }, ensure_ascii=False, indent=2, default=str))
 
 
