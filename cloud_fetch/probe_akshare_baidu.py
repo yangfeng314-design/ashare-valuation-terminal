@@ -104,3 +104,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# Trigger live provider probe after workflow registration.
