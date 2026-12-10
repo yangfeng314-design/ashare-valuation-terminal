@@ -21,9 +21,9 @@ jobs:
       - name: Run offline adapter tests
         run: pytest -q cloud_fetch/tests
       - name: Fetch 10-year daily valuation history
-        run: python cloud_fetch/fetch_siyuan.py --code 002028 --start 2016-12-09 --end "$(date -u +%F)"
+        run: python cloud_fetch/fetch_siyuan.py --code 002028 --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
       - name: Validate coverage and calculate historical percentiles
-        run: python cloud_fetch/validate_siyuan.py --csv cloud_fetch/output/002028_valuation_daily.csv --start 2016-12-09 --end "$(date -u +%F)"
+        run: python cloud_fetch/validate_siyuan.py --csv cloud_fetch/output/002028_valuation_daily.csv --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
       - name: Upload raw CSV and quality report
         uses: actions/upload-artifact@v4
         with:
