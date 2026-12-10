@@ -198,6 +198,50 @@ def deep_coverage_probe() -> dict:
                 out["sw_index_daily_analysis"]["dates"][date] = {
                     "status": "error", "error": repr(exc)}
             time.sleep(0.5)
+    # Test the complete historical interval in one request, not only isolated dates.
+    if fn is not None:
+        try:
+            hist = fn(symbol="市场表征", start_date="20161209", end_date="20261209")
+            date_col = next((c for c in hist.columns if "日期" in str(c)), None)
+            code_col = next((c for c in hist.columns if "代码" in str(c)), None)
+            pe_col = next((c for c in hist.columns if "市盈率" in str(c)), None)
+            pb_col = next((c for c in hist.columns if "市净率" in str(c)), None)
+            out["sw_index_daily_analysis"]["full_range"] = {
+                "status": "success", "row_count": int(len(hist)),
+                "date_min": str(hist[date_col].min()) if date_col else None,
+                "date_max": str(hist[date_col].max()) if date_col else None,
+                "unique_dates": int(hist[date_col].nunique()) if date_col else None,
+                "unique_index_codes": int(hist[code_col].nunique()) if code_col else None,
+                "index_codes": sorted(hist[code_col].dropna().astype(str).unique().tolist()) if code_col else [],
+                "valid_pe_count": int(hist[pe_col].notna().sum()) if pe_col else 0,
+                "valid_pb_count": int(hist[pb_col].notna().sum()) if pb_col else 0,
+                "sample": hist.head(5).astype(object).where(hist.head(5).notna(), None).to_dict("records"),
+            }
+        except Exception as exc:
+            out["sw_index_daily_analysis"]["full_range"] = {"status": "error", "error": repr(exc)}
+
+    # Try exchange-specific name/code lists as a non-Push2 alternative.
+    out["exchange_native_lists"] = {}
+    exchange_calls = [
+        ("sh", "stock_info_sh_name_code", {"symbol": "主板A股"}),
+        ("sz", "stock_info_sz_name_code", {"indicator": "A股列表"}),
+        ("bj", "stock_info_bj_name_code", {}),
+    ]
+    for label, name, kwargs in exchange_calls:
+        exchange_fn = getattr(ak, name, None)
+        if exchange_fn is None:
+            out["exchange_native_lists"][label] = {"available": False}
+            continue
+        entry = {"available": True, "function": name, "signature": str(inspect.signature(exchange_fn))}
+        try:
+            df = exchange_fn(**kwargs)
+            entry.update({"status": "success", "row_count": int(len(df)),
+                          "columns": [str(c) for c in df.columns],
+                          "sample": df.head(3).astype(object).where(df.head(3).notna(), None).to_dict("records")})
+        except Exception as exc:
+            entry.update({"status": "error", "error": repr(exc)})
+        out["exchange_native_lists"][label] = entry
+        time.sleep(0.5)
     return out
 
 
