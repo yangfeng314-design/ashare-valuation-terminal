@@ -1,4 +1,5 @@
 name: Probe all-market valuation data sources
+# Explicitly rerun the expanded source coverage probe on this revision.
 
 on:
   push:
