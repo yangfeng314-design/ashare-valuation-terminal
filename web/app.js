@@ -34,7 +34,7 @@ let visibleRecords = [];
 let deferredInstall = null;
 
 const $ = (id) => document.getElementById(id);
-const num = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
+const num = (v) => v == null || v === "" ? null : (Number.isFinite(Number(v)) ? Number(v) : null);
 const format = (v) => v == null ? "—" : Number(v).toFixed(2) + "倍";
 const dateObj = (s) => new Date(s + "T00:00:00Z");
 const iso = (d) => d.toISOString().slice(0,10);

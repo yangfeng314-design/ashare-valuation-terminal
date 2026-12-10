@@ -53,6 +53,8 @@ jobs:
           python cloud_fetch/build_web_data.py --output site/data/002028.json
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
