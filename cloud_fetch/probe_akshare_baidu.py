@@ -55,7 +55,7 @@ def main():
 
     for indicator, filename in [
         ("市盈率(TTM)", "baidu_pe_ttm.csv"),
-        ("市盈率", "baidu_pe.csv"),
+        ("市盈率(静)", "baidu_pe_static.csv"),
         ("市净率", "baidu_pb.csv"),
     ]:
         item = {"indicator_requested": indicator}
