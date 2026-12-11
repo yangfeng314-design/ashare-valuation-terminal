@@ -263,39 +263,14 @@ def deep_coverage_probe() -> dict:
         out["exchange_native_lists"][label] = entry
         time.sleep(0.5)
 
-    # Query market and SW industry index groups over the full ten-year interval.
-    out["sw_index_daily_analysis"]["category_ranges"] = {}
-    if fn is not None:
-        for category in ["市场表征", "一级行业", "二级行业", "三级行业"]:
-            try:
-                frame = fn(symbol=category, start_date="20161209", end_date="20261209")
-                date_col_cat = next((c for c in frame.columns if "日期" in str(c)), None)
-                code_col_cat = next((c for c in frame.columns if "代码" in str(c)), None)
-                pe_col_cat = next((c for c in frame.columns if "市盈率" in str(c)), None)
-                pb_col_cat = next((c for c in frame.columns if "市净率" in str(c)), None)
-                per_code = []
-                if code_col_cat:
-                    for code, part in frame.groupby(code_col_cat):
-                        per_code.append({
-                            "code": str(code),
-                            "name": str(part["指数名称"].iloc[0]) if "指数名称" in part.columns and len(part) else None,
-                            "rows": int(len(part)),
-                            "unique_dates": int(part[date_col_cat].nunique()) if date_col_cat else None,
-                            "first_date": str(part[date_col_cat].min()) if date_col_cat else None,
-                            "last_date": str(part[date_col_cat].max()) if date_col_cat else None,
-                            "missing_pe": int(part[pe_col_cat].isna().sum()) if pe_col_cat else None,
-                            "missing_pb": int(part[pb_col_cat].isna().sum()) if pb_col_cat else None,
-                        })
-                out["sw_index_daily_analysis"]["category_ranges"][category] = {
-                    "status": "success", "row_count": int(len(frame)),
-                    "unique_dates": int(frame[date_col_cat].nunique()) if date_col_cat else None,
-                    "unique_index_codes": int(frame[code_col_cat].nunique()) if code_col_cat else None,
-                    "per_index": per_code[:100],
-                }
-            except Exception as exc:
-                out["sw_index_daily_analysis"]["category_ranges"][category] = {
-                    "status": "error", "error": repr(exc)}
-            time.sleep(0.5)
+    # Full SW industry-history downloads expand into thousands of per-index
+    # requests and can run for hours. Keep this feasibility probe bounded:
+    # the market-representative history above is retained; industry universes
+    # will be inventoried separately before any historical backfill.
+    out["sw_index_daily_analysis"]["category_ranges"] = {
+        "status": "deferred",
+        "reason": "Full 一级/二级/三级行业 history probe is intentionally split out; upstream endpoint expands into a very large request set and previously exceeded the workflow window.",
+    }
     return out
 
 
@@ -303,7 +278,7 @@ def main():
     report = {
         "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
         "akshare_version": getattr(ak, "__version__", "unknown"),
-        "scope": "source feasibility probe only; no all-market backfill",
+        "scope": "bounded source feasibility probe only; no all-market backfill",
         "sample_codes": SAMPLE_CODES,
         "a_share_universe": universe_probe(),
     }
