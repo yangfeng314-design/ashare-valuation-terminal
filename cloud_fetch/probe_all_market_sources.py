@@ -206,6 +206,20 @@ def deep_coverage_probe() -> dict:
             code_col = next((c for c in hist.columns if "代码" in str(c)), None)
             pe_col = next((c for c in hist.columns if "市盈率" in str(c)), None)
             pb_col = next((c for c in hist.columns if "市净率" in str(c)), None)
+            per_index = []
+            if code_col:
+                for code, part in hist.groupby(code_col):
+                    per_index.append({
+                        "index_code": str(code),
+                        "index_name": str(part["指数名称"].iloc[0]) if "指数名称" in part.columns and len(part) else None,
+                        "row_count": int(len(part)),
+                        "unique_dates": int(part[date_col].nunique()) if date_col else None,
+                        "date_min": str(part[date_col].min()) if date_col else None,
+                        "date_max": str(part[date_col].max()) if date_col else None,
+                        "duplicate_date_count": int(part[date_col].duplicated().sum()) if date_col else None,
+                        "valid_pe_count": int(part[pe_col].notna().sum()) if pe_col else 0,
+                        "valid_pb_count": int(part[pb_col].notna().sum()) if pb_col else 0,
+                    })
             out["sw_index_daily_analysis"]["full_range"] = {
                 "status": "success", "row_count": int(len(hist)),
                 "date_min": str(hist[date_col].min()) if date_col else None,
@@ -215,6 +229,7 @@ def deep_coverage_probe() -> dict:
                 "index_codes": sorted(hist[code_col].dropna().astype(str).unique().tolist()) if code_col else [],
                 "valid_pe_count": int(hist[pe_col].notna().sum()) if pe_col else 0,
                 "valid_pb_count": int(hist[pb_col].notna().sum()) if pb_col else 0,
+                "per_index_coverage": per_index,
                 "sample": hist.head(5).astype(object).where(hist.head(5).notna(), None).to_dict("records"),
             }
         except Exception as exc:
@@ -223,8 +238,9 @@ def deep_coverage_probe() -> dict:
     # Try exchange-specific name/code lists as a non-Push2 alternative.
     out["exchange_native_lists"] = {}
     exchange_calls = [
-        ("sh", "stock_info_sh_name_code", {"symbol": "主板A股"}),
-        ("sz", "stock_info_sz_name_code", {"indicator": "A股列表"}),
+        ("sh_main", "stock_info_sh_name_code", {"symbol": "主板A股"}),
+        ("sh_star", "stock_info_sh_name_code", {"symbol": "科创板"}),
+        ("sz", "stock_info_sz_name_code", {"symbol": "A股列表"}),
         ("bj", "stock_info_bj_name_code", {}),
     ]
     for label, name, kwargs in exchange_calls:
@@ -235,13 +251,51 @@ def deep_coverage_probe() -> dict:
         entry = {"available": True, "function": name, "signature": str(inspect.signature(exchange_fn))}
         try:
             df = exchange_fn(**kwargs)
+            code_col_native = next((c for c in df.columns if "代码" in str(c)), None)
+            codes_native = df[code_col_native].astype(str).str.zfill(6) if code_col_native else []
             entry.update({"status": "success", "row_count": int(len(df)),
+                          "unique_codes": int(codes_native.nunique()) if code_col_native else None,
+                          "duplicate_code_count": int(codes_native.duplicated().sum()) if code_col_native else None,
                           "columns": [str(c) for c in df.columns],
                           "sample": df.head(3).astype(object).where(df.head(3).notna(), None).to_dict("records")})
         except Exception as exc:
             entry.update({"status": "error", "error": repr(exc)})
         out["exchange_native_lists"][label] = entry
         time.sleep(0.5)
+
+    # Query market and SW industry index groups over the full ten-year interval.
+    out["sw_index_daily_analysis"]["category_ranges"] = {}
+    if fn is not None:
+        for category in ["市场表征", "一级行业", "二级行业", "三级行业"]:
+            try:
+                frame = fn(symbol=category, start_date="20161209", end_date="20261209")
+                date_col_cat = next((c for c in frame.columns if "日期" in str(c)), None)
+                code_col_cat = next((c for c in frame.columns if "代码" in str(c)), None)
+                pe_col_cat = next((c for c in frame.columns if "市盈率" in str(c)), None)
+                pb_col_cat = next((c for c in frame.columns if "市净率" in str(c)), None)
+                per_code = []
+                if code_col_cat:
+                    for code, part in frame.groupby(code_col_cat):
+                        per_code.append({
+                            "code": str(code),
+                            "name": str(part["指数名称"].iloc[0]) if "指数名称" in part.columns and len(part) else None,
+                            "rows": int(len(part)),
+                            "unique_dates": int(part[date_col_cat].nunique()) if date_col_cat else None,
+                            "first_date": str(part[date_col_cat].min()) if date_col_cat else None,
+                            "last_date": str(part[date_col_cat].max()) if date_col_cat else None,
+                            "missing_pe": int(part[pe_col_cat].isna().sum()) if pe_col_cat else None,
+                            "missing_pb": int(part[pb_col_cat].isna().sum()) if pb_col_cat else None,
+                        })
+                out["sw_index_daily_analysis"]["category_ranges"][category] = {
+                    "status": "success", "row_count": int(len(frame)),
+                    "unique_dates": int(frame[date_col_cat].nunique()) if date_col_cat else None,
+                    "unique_index_codes": int(frame[code_col_cat].nunique()) if code_col_cat else None,
+                    "per_index": per_code[:100],
+                }
+            except Exception as exc:
+                out["sw_index_daily_analysis"]["category_ranges"][category] = {
+                    "status": "error", "error": repr(exc)}
+            time.sleep(0.5)
     return out
 
 
