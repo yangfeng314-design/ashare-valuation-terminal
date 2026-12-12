@@ -80,26 +80,59 @@ def universe_probe() -> dict:
             attempts.append({"source": f"AKShare.{name}", "status": "not_available"})
             all_ok = False
             continue
-        try:
-            df = fn(**kwargs)
-            if df is None or df.empty or code_col not in df.columns:
-                raise ValueError(f"empty result or missing code column {code_col}")
-            codes = df[code_col].astype(str).str.replace(r"\\.0$", "", regex=True).str.zfill(6)
-            names = df[name_col].astype(str) if name_col in df.columns else [""] * len(df)
-            clean = []
-            for code, stock_name in zip(codes, names):
-                if len(code) == 6 and code.isdigit():
-                    clean.append({"code": code, "name": stock_name, "board_source": board})
-            source_details[label] = {
-                "status": "success", "function": name, "row_count": int(len(df)),
-                "valid_codes": len(clean), "unique_codes": len({x["code"] for x in clean}),
-                "duplicate_code_count": len(clean) - len({x["code"] for x in clean}),
-            }
-            records.extend(clean)
-        except Exception as exc:
+        df = None
+        last_error = None
+        # A transient reset of the Shenzhen exchange endpoint was observed.
+        # Retry it with bounded backoff, then use AKShare's consolidated A-share
+        # code/name list as a fallback and filter Shenzhen prefixes only.
+        for attempt_no in range(3):
+            try:
+                df = fn(**kwargs)
+                if df is None or df.empty or code_col not in df.columns:
+                    raise ValueError(f"empty result or missing code column {code_col}")
+                break
+            except Exception as exc:
+                last_error = exc
+                if attempt_no < 2:
+                    time.sleep(1.5 * (attempt_no + 1))
+        used_fallback = False
+        if (df is None or df.empty or code_col not in df.columns) and label == "sz":
+            fallback = getattr(ak, "stock_info_a_code_name", None)
+            if fallback is not None:
+                try:
+                    fallback_df = fallback()
+                    fallback_code_col = next((c for c in fallback_df.columns if str(c) in ("code", "代码", "证券代码")), None)
+                    fallback_name_col = next((c for c in fallback_df.columns if str(c) in ("name", "名称", "证券简称")), None)
+                    if fallback_code_col:
+                        fallback_codes = fallback_df[fallback_code_col].astype(str).str.replace(r"\\.0$", "", regex=True).str.zfill(6)
+                        mask = fallback_codes.str.startswith(("00", "30"))
+                        df = fallback_df.loc[mask].copy()
+                        df[code_col] = fallback_codes.loc[mask].values
+                        if fallback_name_col:
+                            df[name_col] = fallback_df.loc[mask, fallback_name_col].astype(str).values
+                        used_fallback = not df.empty
+                except Exception as fallback_exc:
+                    attempts.append({"source": "AKShare.stock_info_a_code_name(SZ fallback)", "status": "error", "error": repr(fallback_exc)})
+        if df is None or df.empty or code_col not in df.columns:
             all_ok = False
-            source_details[label] = {"status": "error", "function": name, "error": repr(exc)}
-            attempts.append({"source": f"AKShare.{name}({label})", "status": "error", "error": repr(exc)})
+            err = repr(last_error) if last_error else "no usable response"
+            source_details[label] = {"status": "error", "function": name, "error": err}
+            attempts.append({"source": f"AKShare.{name}({label})", "status": "error", "error": err})
+            continue
+        codes = df[code_col].astype(str).str.replace(r"\\.0$", "", regex=True).str.zfill(6)
+        names = df[name_col].astype(str) if name_col in df.columns else [""] * len(df)
+        clean = []
+        for code, stock_name in zip(codes, names):
+            if len(code) == 6 and code.isdigit():
+                clean.append({"code": code, "name": stock_name, "board_source": board})
+        source_details[label] = {
+            "status": "fallback_success" if used_fallback else "success",
+            "function": "stock_info_a_code_name(SZ filtered)" if used_fallback else name,
+            "row_count": int(len(df)), "valid_codes": len(clean),
+            "unique_codes": len({x["code"] for x in clean}),
+            "duplicate_code_count": len(clean) - len({x["code"] for x in clean}),
+        }
+        records.extend(clean)
         time.sleep(0.5)
 
     if records:
