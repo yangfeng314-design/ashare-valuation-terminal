@@ -2,9 +2,12 @@ name: Free valuation backfill - Siyuan Electric
 on:
   push:
     branches: [main]
+    paths:
+      - 'cloud_fetch/fetch_siyuan.py'
+      - 'cloud_fetch/validate_siyuan.py'
+      - 'cloud_fetch/tests/**'
+      - '.github/workflows/free-valuation-backfill.yml'
   workflow_dispatch:
-  schedule:
-    - cron: '30 22 * * 1-5'
 permissions:
   contents: read
 jobs:
