@@ -62,8 +62,71 @@ def _frame_summary(df):
 
 
 def universe_probe() -> dict:
+    """Build a deduplicated A-share universe from exchange-native lists first."""
     attempts = []
-    # AKShare's legacy name-list endpoint may be unavailable independently of Eastmoney.
+    exchange_calls = [
+        ("sh_main", "stock_info_sh_name_code", {"symbol": "主板A股"}, "证券代码", "证券简称", "SH主板"),
+        ("sh_star", "stock_info_sh_name_code", {"symbol": "科创板"}, "证券代码", "证券简称", "科创板"),
+        ("sz", "stock_info_sz_name_code", {"symbol": "A股列表"}, "A股代码", "A股简称", "深交所A股"),
+        ("bj", "stock_info_bj_name_code", {}, "证券代码", "证券简称", "北交所"),
+    ]
+    records = []
+    source_details = {}
+    all_ok = True
+    for label, name, kwargs, code_col, name_col, board in exchange_calls:
+        fn = getattr(ak, name, None)
+        if fn is None:
+            source_details[label] = {"status": "not_available", "function": name}
+            attempts.append({"source": f"AKShare.{name}", "status": "not_available"})
+            all_ok = False
+            continue
+        try:
+            df = fn(**kwargs)
+            if df is None or df.empty or code_col not in df.columns:
+                raise ValueError(f"empty result or missing code column {code_col}")
+            codes = df[code_col].astype(str).str.replace(r"\\.0$", "", regex=True).str.zfill(6)
+            names = df[name_col].astype(str) if name_col in df.columns else [""] * len(df)
+            clean = []
+            for code, stock_name in zip(codes, names):
+                if len(code) == 6 and code.isdigit():
+                    clean.append({"code": code, "name": stock_name, "board_source": board})
+            source_details[label] = {
+                "status": "success", "function": name, "row_count": int(len(df)),
+                "valid_codes": len(clean), "unique_codes": len({x["code"] for x in clean}),
+                "duplicate_code_count": len(clean) - len({x["code"] for x in clean}),
+            }
+            records.extend(clean)
+        except Exception as exc:
+            all_ok = False
+            source_details[label] = {"status": "error", "function": name, "error": repr(exc)}
+            attempts.append({"source": f"AKShare.{name}({label})", "status": "error", "error": repr(exc)})
+        time.sleep(0.5)
+
+    if records:
+        by_code = {}
+        duplicate_codes = []
+        for row in records:
+            if row["code"] in by_code:
+                duplicate_codes.append(row["code"])
+            else:
+                by_code[row["code"]] = row
+        unique_records = list(by_code.values())
+        board_counts = {}
+        for row in unique_records:
+            board_counts[row["board_source"]] = board_counts.get(row["board_source"], 0) + 1
+        return {
+            "status": "success" if all_ok and len(source_details) == 4 else "partial",
+            "source": "AKShare exchange-native lists (SH main + STAR + SZ A-share + BSE)",
+            "row_count_raw": len(records), "unique_codes": len(unique_records),
+            "duplicate_code_count_global": len(duplicate_codes),
+            "board_counts": board_counts, "sources": source_details,
+            "sample": unique_records[:10],
+            "attempts": attempts,
+            "scope_note": "Official exchange-native stock lists are the preferred universe source; successful retrieval of all four lists is required for complete-universe status.",
+        }
+
+    # Fallback diagnostic only. A Push2 result is not considered authoritative
+    # until pagination and board completeness have been independently verified.
     for name in ["stock_info_a_code_name", "stock_zh_a_spot_em"]:
         fn = getattr(ak, name, None)
         if fn is None:
@@ -72,39 +135,12 @@ def universe_probe() -> dict:
         try:
             df = fn()
             if df is not None and not df.empty:
-                return {"status": "success", "source": f"AKShare.{name}",
+                return {"status": "fallback_only", "source": f"AKShare.{name}",
                         **_frame_summary(df), "attempts": attempts}
             attempts.append({"source": name, "status": "empty"})
         except Exception as exc:
             attempts.append({"source": name, "status": "error", "error": repr(exc)})
-
-    # Direct Eastmoney quote-list fallback; fields include code, market and name.
-    try:
-        params = {
-            "pn": "1", "pz": "10000", "po": "1", "np": "1",
-            "fltt": "2", "invt": "2", "fid": "f3",
-            "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23",
-            "fields": "f12,f13,f14",
-        }
-        response = requests.get(CLIST_URL, params=params, headers=HEADERS, timeout=30)
-        response.raise_for_status()
-        payload = response.json()
-        data = payload.get("data") or {}
-        diff = data.get("diff") or []
-        rows = list(diff.values()) if isinstance(diff, dict) else diff
-        if rows:
-            return {
-                "status": "success", "source": "Eastmoney push2 clist (SH/SZ A-share boards)",
-                "row_count": len(rows), "total": data.get("total"),
-                "columns": sorted({k for row in rows for k in row}),
-                "sample": rows[:5], "attempts": attempts,
-                "scope_note": "Exchange filters must be validated for board completeness; BSE inclusion is not yet confirmed.",
-            }
-        attempts.append({"source": "Eastmoney push2 clist", "status": "empty",
-                         "payload_keys": list(payload.keys())})
-    except Exception as exc:
-        attempts.append({"source": "Eastmoney push2 clist", "status": "error", "error": repr(exc)})
-    return {"status": "error", "attempts": attempts}
+    return {"status": "error", "sources": source_details, "attempts": attempts}
 
 
 def index_probe() -> dict:
