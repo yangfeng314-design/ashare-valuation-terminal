@@ -1,5 +1,10 @@
 name: Daily incremental valuation refresh - Siyuan Electric
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloud_fetch/refresh_siyuan_incremental.py'
+      - '.github/workflows/siyuan-daily-incremental.yml'
   workflow_dispatch:
   schedule:
     - cron: '30 11 * * 1-5'

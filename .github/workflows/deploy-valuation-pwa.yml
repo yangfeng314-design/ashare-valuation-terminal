@@ -12,6 +12,10 @@ on:
       - 'cloud_fetch/probe_eastmoney_datacenter.py'
       - '.github/workflows/deploy-valuation-pwa.yml'
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Daily incremental valuation refresh - Siyuan Electric"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -24,6 +28,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
