@@ -6,12 +6,11 @@ on:
     paths:
       - 'web/**'
       - 'cloud_fetch/build_web_data.py'
+      - 'cloud_fetch/data/**'
       - 'cloud_fetch/fetch_siyuan.py'
       - 'cloud_fetch/validate_siyuan.py'
       - 'cloud_fetch/probe_eastmoney_datacenter.py'
       - '.github/workflows/deploy-valuation-pwa.yml'
-  schedule:
-    - cron: '30 23 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -39,10 +38,12 @@ jobs:
           python-version: '3.11'
       - name: Install free data clients
         run: python -m pip install --upgrade pip baostock pandas 'exchange-calendars>=4.5,<5' requests
-      - name: Fetch BaoStock 10-year daily history
-        run: python cloud_fetch/fetch_siyuan.py --code 002028 --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
-      - name: Validate BaoStock coverage
-        run: python cloud_fetch/validate_siyuan.py --csv cloud_fetch/output/002028_valuation_daily.csv --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
+      - name: Load persisted, validated daily history
+        run: |
+          test -s cloud_fetch/data/002028_valuation_daily.csv
+          mkdir -p cloud_fetch/output
+          cp cloud_fetch/data/002028_valuation_daily.csv cloud_fetch/output/002028_valuation_daily.csv
+          python cloud_fetch/validate_siyuan.py --csv cloud_fetch/output/002028_valuation_daily.csv --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
       - name: Fetch Eastmoney daily valuation history
         continue-on-error: true
         run: python cloud_fetch/probe_eastmoney_datacenter.py
