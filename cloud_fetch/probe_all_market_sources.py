@@ -204,7 +204,13 @@ def universe_probe() -> dict:
             "duplicate_code_count_global": len(duplicate_codes),
             "board_counts": board_counts, "sources": source_details,
             "sample": unique_records[:10],
-            "probe_codes_by_board": {board: [r["code"] for r in sorted([x for x in unique_records if x["board_source"] == board], key=lambda x: x["code"])[::max(1, len([x for x in unique_records if x["board_source"] == board]) // 10)][:10] for board in board_counts},
+            "probe_codes_by_board": {
+                board: (lambda codes: [row["code"] for row in codes[::max(1, len(codes) // 10)][:10]])(
+                    sorted([row for row in unique_records if row["board_source"] == board],
+                           key=lambda row: row["code"])
+                )
+                for board in board_counts
+            },
             "attempts": attempts,
             "scope_note": "Official exchange-native stock lists are the preferred universe source; successful retrieval of all four lists is required for complete-universe status.",
         }
