@@ -32,7 +32,7 @@ def eastmoney_probe(code: str) -> dict:
     Eastmoney's count field is checked and pagination is followed when needed;
     this is a feasibility probe, not a full-universe download.
     """
-    suffix = ".SH" if code.startswith(("5", "6", "9")) else ".SZ"
+    suffix = ".BJ" if code.startswith(("4", "8")) else (".SH" if code.startswith(("5", "6", "9")) else ".SZ")
     page_size = 5000
     item = {"code": code, "provider": "Eastmoney RPT_VALUEANALYSIS_DET",
             "page_size": page_size}
@@ -204,6 +204,7 @@ def universe_probe() -> dict:
             "duplicate_code_count_global": len(duplicate_codes),
             "board_counts": board_counts, "sources": source_details,
             "sample": unique_records[:10],
+            "probe_codes_by_board": {board: [r["code"] for r in sorted([x for x in unique_records if x["board_source"] == board], key=lambda x: x["code"])[::max(1, len([x for x in unique_records if x["board_source"] == board]) // 10)][:10] for board in board_counts},
             "attempts": attempts,
             "scope_note": "Official exchange-native stock lists are the preferred universe source; successful retrieval of all four lists is required for complete-universe status.",
         }
@@ -394,15 +395,24 @@ def deep_coverage_probe() -> dict:
 
 
 def main():
+    universe = universe_probe()
+    # Extend the fixed blue-chip sample with deterministic, evenly spaced
+    # securities from each exchange board. This tests delisted/older/newer
+    # names and the Beijing exchange suffix without downloading the whole market.
+    dynamic_codes = []
+    for board_codes in (universe.get("probe_codes_by_board") or {}).values():
+        dynamic_codes.extend(board_codes)
+    sample_codes = list(dict.fromkeys(SAMPLE_CODES + dynamic_codes))
     report = {
         "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
         "akshare_version": getattr(ak, "__version__", "unknown"),
-        "scope": "bounded source feasibility probe only; no all-market backfill",
-        "sample_codes": SAMPLE_CODES,
-        "a_share_universe": universe_probe(),
+        "scope": "bounded 50-ish security historical feasibility probe only; no all-market backfill",
+        "sample_codes": sample_codes,
+        "sample_count": len(sample_codes),
+        "a_share_universe": universe,
     }
     report["eastmoney_samples"] = []
-    for code in SAMPLE_CODES:
+    for code in sample_codes:
         report["eastmoney_samples"].append(eastmoney_probe(code))
         time.sleep(0.35)
     report["index_valuation"] = index_probe()
