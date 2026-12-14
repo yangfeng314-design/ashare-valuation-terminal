@@ -324,14 +324,35 @@ def deep_coverage_probe() -> dict:
                 out["sw_index_daily_analysis"]["dates"][date] = {
                     "status": "error", "error": repr(exc)}
             time.sleep(0.5)
-    # Test the complete historical interval in one request, not only isolated dates.
+    # A single ten-year request can exceed the upstream endpoint's response
+    # window. Fetch bounded calendar-year slices, then deduplicate exact
+    # (index_code, date) keys; never interpolate missing dates or values.
     if fn is not None:
+        yearly = []
+        year_status = []
+        for year in range(2016, 2027):
+            start = "20161209" if year == 2016 else f"{year}0101"
+            end = "20261211" if year == 2026 else f"{year}1231"
+            try:
+                part = fn(symbol="市场表征", start_date=start, end_date=end)
+                if part is not None and not part.empty:
+                    yearly.append(part)
+                year_status.append({"year": year, "status": "success",
+                                    "row_count": int(len(part)) if part is not None else 0})
+            except Exception as exc:
+                year_status.append({"year": year, "status": "error", "error": repr(exc)})
+            time.sleep(0.35)
         try:
-            hist = fn(symbol="市场表征", start_date="20161209", end_date="20261209")
+            import pandas as pd
+            hist = pd.concat(yearly, ignore_index=True) if yearly else pd.DataFrame()
             date_col = next((c for c in hist.columns if "日期" in str(c)), None)
             code_col = next((c for c in hist.columns if "代码" in str(c)), None)
             pe_col = next((c for c in hist.columns if "市盈率" in str(c)), None)
             pb_col = next((c for c in hist.columns if "市净率" in str(c)), None)
+            duplicate_count = 0
+            if date_col and code_col and not hist.empty:
+                duplicate_count = int(hist.duplicated(subset=[code_col, date_col]).sum())
+                hist = hist.drop_duplicates(subset=[code_col, date_col], keep="last")
             per_index = []
             if code_col:
                 for code, part in hist.groupby(code_col):
@@ -342,24 +363,38 @@ def deep_coverage_probe() -> dict:
                         "unique_dates": int(part[date_col].nunique()) if date_col else None,
                         "date_min": str(part[date_col].min()) if date_col else None,
                         "date_max": str(part[date_col].max()) if date_col else None,
-                        "duplicate_date_count": int(part[date_col].duplicated().sum()) if date_col else None,
                         "valid_pe_count": int(part[pe_col].notna().sum()) if pe_col else 0,
                         "valid_pb_count": int(part[pb_col].notna().sum()) if pb_col else 0,
                     })
             out["sw_index_daily_analysis"]["full_range"] = {
-                "status": "success", "row_count": int(len(hist)),
-                "date_min": str(hist[date_col].min()) if date_col else None,
-                "date_max": str(hist[date_col].max()) if date_col else None,
-                "unique_dates": int(hist[date_col].nunique()) if date_col else None,
-                "unique_index_codes": int(hist[code_col].nunique()) if code_col else None,
-                "index_codes": sorted(hist[code_col].dropna().astype(str).unique().tolist()) if code_col else [],
-                "valid_pe_count": int(hist[pe_col].notna().sum()) if pe_col else 0,
-                "valid_pb_count": int(hist[pb_col].notna().sum()) if pb_col else 0,
+                "status": "success" if not hist.empty and all(x["status"] == "success" for x in year_status) else "partial",
+                "requested_start": "2016-12-09", "requested_end": "2026-12-11",
+                "yearly_requests": year_status,
+                "raw_row_count": int(sum(len(x) for x in yearly)),
+                "row_count": int(len(hist)), "duplicate_key_count_removed": duplicate_count,
+                "date_min": str(hist[date_col].min()) if date_col and not hist.empty else None,
+                "date_max": str(hist[date_col].max()) if date_col and not hist.empty else None,
+                "unique_dates": int(hist[date_col].nunique()) if date_col and not hist.empty else None,
+                "unique_index_codes": int(hist[code_col].nunique()) if code_col and not hist.empty else None,
+                "index_codes": sorted(hist[code_col].dropna().astype(str).unique().tolist()) if code_col and not hist.empty else [],
+                "valid_pe_count": int(hist[pe_col].notna().sum()) if pe_col and not hist.empty else 0,
+                "valid_pb_count": int(hist[pb_col].notna().sum()) if pb_col and not hist.empty else 0,
                 "per_index_coverage": per_index,
-                "sample": hist.head(5).astype(object).where(hist.head(5).notna(), None).to_dict("records"),
+                "sample": hist.head(5).astype(object).where(hist.head(5).notna(), None).to_dict("records") if not hist.empty else [],
             }
         except Exception as exc:
-            out["sw_index_daily_analysis"]["full_range"] = {"status": "error", "error": repr(exc)}
+            out["sw_index_daily_analysis"]["full_range"] = {"status": "error", "yearly_requests": year_status, "error": repr(exc)}
+
+    # Inventory possible AKShare Beijing-exchange valuation interfaces without
+    # assuming that a function name implies usable historical data.
+    bj_candidates = sorted(
+        name for name in dir(ak)
+        if "bj" in name.lower() and any(token in name.lower() for token in ("value", "valuation", "pe", "pb"))
+    )
+    out["bj_valuation_interfaces"] = [
+        {"function": name, "signature": str(inspect.signature(getattr(ak, name)))}
+        for name in bj_candidates if callable(getattr(ak, name, None))
+    ]
 
     # Try exchange-specific name/code lists as a non-Push2 alternative.
     out["exchange_native_lists"] = {}
