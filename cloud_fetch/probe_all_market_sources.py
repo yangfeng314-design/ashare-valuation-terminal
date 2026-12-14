@@ -27,29 +27,79 @@ SAMPLE_CODES = ["002028", "600519", "000001", "300750", "688981", "601398",
 
 
 def eastmoney_probe(code: str) -> dict:
+    """Fetch the complete available history for one bounded sample security.
+
+    Eastmoney's count field is checked and pagination is followed when needed;
+    this is a feasibility probe, not a full-universe download.
+    """
     suffix = ".SH" if code.startswith(("5", "6", "9")) else ".SZ"
-    params = {
-        "reportName": "RPT_VALUEANALYSIS_DET", "columns": "ALL",
-        "filter": f'(SECUCODE="{code}{suffix}")',
-        "sortColumns": "TRADE_DATE", "sortTypes": "-1",
-        "pageSize": "5", "pageNumber": "1",
-    }
-    item = {"code": code, "provider": "Eastmoney RPT_VALUEANALYSIS_DET"}
+    page_size = 5000
+    item = {"code": code, "provider": "Eastmoney RPT_VALUEANALYSIS_DET",
+            "page_size": page_size}
+    all_rows = []
+    started = time.monotonic()
     try:
-        response = requests.get(URL, params=params, headers=HEADERS, timeout=25)
-        item["http_status"] = response.status_code
-        response.raise_for_status()
-        payload = response.json()
-        result = payload.get("result") or {}
-        rows = result.get("data") or []
+        page = 1
+        reported_count = None
+        while True:
+            params = {
+                "reportName": "RPT_VALUEANALYSIS_DET", "columns": "ALL",
+                "filter": f'(SECUCODE="{code}{suffix}")',
+                "sortColumns": "TRADE_DATE", "sortTypes": "-1",
+                "pageSize": str(page_size), "pageNumber": str(page),
+            }
+            response = requests.get(URL, params=params, headers=HEADERS, timeout=40)
+            response.raise_for_status()
+            payload = response.json()
+            result = payload.get("result") or {}
+            rows = result.get("data") or []
+            if reported_count is None:
+                reported_count = result.get("count")
+            if not rows:
+                break
+            all_rows.extend(rows)
+            if len(all_rows) >= int(reported_count or 0) or len(rows) < page_size:
+                break
+            page += 1
+            if page > 20:
+                raise RuntimeError("pagination safety limit exceeded (20 pages)")
+            time.sleep(0.25)
+        dates = [str(r.get("TRADE_DATE"))[:10] for r in all_rows if r.get("TRADE_DATE")]
+        metric_fields = {"PE_TTM": "valid_pe_ttm_count",
+                         "PE_LAR": "valid_static_pe_count",
+                         "PB_MRQ": "valid_pb_count"}
+        valid_counts = {}
+        for field, label in metric_fields.items():
+            count = 0
+            for row in all_rows:
+                try:
+                    value = float(row.get(field))
+                    if value == value and abs(value) != float("inf") and value > 0:
+                        count += 1
+                except (TypeError, ValueError):
+                    pass
+            valid_counts[label] = count
         item.update({
-            "api_code": payload.get("code"), "count": result.get("count"),
-            "returned_rows": len(rows),
-            "columns": sorted({k for row in rows for k in row}),
-            "sample": rows[:1], "status": "success" if rows else "empty",
+            "http_status": response.status_code if "response" in locals() else None,
+            "api_code": payload.get("code") if "payload" in locals() else None,
+            "reported_count": reported_count,
+            "returned_rows": len(all_rows),
+            "pages_fetched": page,
+            "count_matches_returned": reported_count is not None and len(all_rows) == int(reported_count),
+            "date_min": min(dates) if dates else None,
+            "date_max": max(dates) if dates else None,
+            "unique_dates": len(set(dates)),
+            "duplicate_dates": len(dates) - len(set(dates)),
+            **valid_counts,
+            "elapsed_seconds": round(time.monotonic() - started, 3),
+            "columns": sorted({k for row in all_rows[:1] for k in row}),
+            "sample": all_rows[:1],
+            "status": "success" if all_rows and len(set(dates)) == len(dates) else "incomplete_or_duplicate",
         })
     except Exception as exc:
-        item.update({"status": "error", "error": repr(exc)})
+        item.update({"status": "error", "error": repr(exc),
+                     "elapsed_seconds": round(time.monotonic() - started, 3),
+                     "returned_rows": len(all_rows)})
     return item
 
 
