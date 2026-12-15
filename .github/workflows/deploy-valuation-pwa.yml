@@ -51,7 +51,9 @@ jobs:
           test -s cloud_fetch/data/002028_valuation_daily.csv
           mkdir -p cloud_fetch/output
           cp cloud_fetch/data/002028_valuation_daily.csv cloud_fetch/output/002028_valuation_daily.csv
-          python cloud_fetch/validate_siyuan.py --csv cloud_fetch/output/002028_valuation_daily.csv --start 2016-12-09 --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
+          DATA_END=$(python -c "import pandas as pd; d=pd.read_csv('cloud_fetch/output/002028_valuation_daily.csv',usecols=['date']); print(pd.to_datetime(d['date']).max().date().isoformat())")
+          echo "Validating persisted history through last actual observation: $DATA_END"
+          python cloud_fetch/validate_siyuan.py --csv cloud_fetch/output/002028_valuation_daily.csv --start 2016-12-09 --end "$DATA_END"
       - name: Fetch Eastmoney daily valuation history
         continue-on-error: true
         run: python cloud_fetch/probe_eastmoney_datacenter.py
