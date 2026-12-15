@@ -5,7 +5,7 @@ This is a source/scale pilot only. It does not publish data to the production si
 or overwrite the validated Siyuan/industry-index histories.
 """
 from __future__ import annotations
-import argparse, concurrent.futures, csv, json, math, sys, time
+import argparse, concurrent.futures, csv, json, math, time
 from datetime import datetime, timezone
 from pathlib import Path
 import requests
@@ -74,8 +74,11 @@ def fetch_one(item,timeout):
             page+=1
             if page>20: raise RuntimeError("pagination_safety_limit_exceeded")
             time.sleep(0.2)
+        if api_code not in (None,0,"0") and not observations:
+            raise RuntimeError(f"eastmoney_api_code={api_code}; message={message}")
         dates=[r["date"] for r in observations]
         duplicate=len(dates)-len(set(dates))
+        count_ok=reported is None or len(observations)==int(reported)
         def valid(field):
             n=0
             for r in observations:
@@ -85,11 +88,11 @@ def fetch_one(item,timeout):
                 except (TypeError,ValueError):pass
             return n
         result.update({
-            "status":"success" if observations and duplicate==0 else ("no_history" if not observations else "duplicate_dates"),
+            "status":"success" if observations and duplicate==0 and count_ok else ("no_history" if not observations else ("duplicate_dates" if duplicate else "count_mismatch")),
             "api_code":api_code,"api_message":message,
             "reported_count":int(reported) if reported is not None else None,
             "returned_rows":len(observations),"pages_fetched":page,
-            "count_matches_returned":reported is not None and len(observations)==int(reported),
+            "count_matches_returned":reported is not None and count_ok,
             "date_min":min(dates) if dates else None,"date_max":max(dates) if dates else None,
             "unique_dates":len(set(dates)),"duplicate_dates":duplicate,
             "valid_pe_ttm":valid("pe_ttm"),"valid_static_pe":valid("pe_static"),
