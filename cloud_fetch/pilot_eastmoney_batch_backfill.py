@@ -11,8 +11,6 @@ from pathlib import Path
 import requests
 
 HERE=Path(__file__).resolve().parent
-sys.path.insert(0,str(HERE))
-from probe_all_market_sources import universe_probe
 
 URL="https://datacenter-web.eastmoney.com/api/data/v1/get"
 HEADERS={"User-Agent":"Mozilla/5.0 Chrome/131.0 Safari/537.36","Referer":"https://data.eastmoney.com/"}
