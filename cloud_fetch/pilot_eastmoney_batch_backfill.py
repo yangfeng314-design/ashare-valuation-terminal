@@ -41,10 +41,17 @@ def fetch_one(item,timeout):
                     "filter":f'(SECUCODE="{code}{suffix(code)}")',
                     "sortColumns":"TRADE_DATE","sortTypes":"-1",
                     "pageSize":"5000","pageNumber":str(page)}
-            response=requests.get(URL,params=params,headers=HEADERS,timeout=timeout)
-            if response.status_code in (429,500,502,503,504):
-                raise RuntimeError(f"retryable_http_{response.status_code}")
-            response.raise_for_status()
+            response=None
+            for attempt in range(3):
+                try:
+                    response=requests.get(URL,params=params,headers=HEADERS,timeout=timeout)
+                    if response.status_code in (429,500,502,503,504):
+                        raise RuntimeError(f"retryable_http_{response.status_code}")
+                    response.raise_for_status()
+                    break
+                except Exception:
+                    if attempt==2: raise
+                    time.sleep(1.5*(attempt+1))
             payload=response.json()
             api_code=payload.get("code")
             message=payload.get("message")
@@ -102,18 +109,9 @@ def main():
     if args.limit_per_board<1 or args.workers<1 or args.workers>5:
         raise ValueError("limit-per-board must be >=1; workers must be 1..5")
     OUT.mkdir(parents=True,exist_ok=True)
-    universe=universe_probe()
-    if universe.get("status") not in ("success","partial") or not universe.get("board_counts"):
-        raise RuntimeError("Unable to build A-share universe; no pilot requests sent.")
     selected=[]
-    for board,cnt in universe["board_counts"].items():
-        members=sorted([r for r in universe.get("sample",[]) if r.get("board_source")==board],key=lambda x:x["code"])
-        # universe_probe.sample is only a preview; retrieve all records by calling
-        # the exchange list adapters again through the complete result payload.
-        if len(members)<min(cnt,args.limit_per_board):
-            pass
-    # The universe probe exposes board counts and a representative sample only;
-    # build a complete deduplicated universe from its underlying exchange APIs.
+    # Fetch the complete board lists once, with bounded retries. Shenzhen's
+    # consolidated A-share list is used only as a documented fallback.
     import akshare as ak
     calls=[
         ("stock_info_sh_name_code",{"symbol":"主板A股"},"证券代码","证券简称","SH主板"),
@@ -123,9 +121,27 @@ def main():
     ]
     all_rows={}
     for fn_name,kwargs,code_col,name_col,board in calls:
-        df=getattr(ak,fn_name)(**kwargs)
+        df=None; last_error=None
+        for attempt in range(3):
+            try:
+                df=getattr(ak,fn_name)(**kwargs)
+                if df is None or df.empty or code_col not in df.columns:
+                    raise RuntimeError("empty response or missing code column")
+                break
+            except Exception as exc:
+                last_error=exc
+                if attempt<2: time.sleep(1.5*(attempt+1))
+        if (df is None or df.empty or code_col not in df.columns) and board=="深交所A股":
+            fallback=ak.stock_info_a_code_name()
+            fcode=next((c for c in fallback.columns if str(c) in ("code","代码","证券代码")),None)
+            fname=next((c for c in fallback.columns if str(c) in ("name","名称","证券简称")),None)
+            if fcode:
+                norm=fallback[fcode].astype(str).str.replace(r"\\.0$","",regex=True).str.zfill(6)
+                mask=norm.str.startswith(("00","30"))
+                df=fallback.loc[mask].copy();df[code_col]=norm.loc[mask].values
+                if fname: df[name_col]=fallback.loc[mask,fname].astype(str).values
         if df is None or df.empty or code_col not in df.columns:
-            raise RuntimeError(f"Universe source failed: {fn_name} {board}")
+            raise RuntimeError(f"Universe source failed: {fn_name} {board}: {last_error!r}")
         for _,r in df.iterrows():
             raw=str(r[code_col]).split(".")[0].replace(".0","").zfill(6)
             if len(raw)==6 and raw.isdigit():
