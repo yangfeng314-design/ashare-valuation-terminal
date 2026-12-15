@@ -1,4 +1,5 @@
-const DATA_URL = "./data/002028.json";\nconst INDEX_DATA_URL = "./data/sw-indices.json";
+const DATA_URL = "./data/002028.json";
+const INDEX_DATA_URL = "./data/sw-indices.json";
 const NS = "http://www.w3.org/2000/svg";
 const configs = {
   pe_ttm: {
@@ -24,7 +25,11 @@ const configs = {
   }
 };
 const sourceNames = { baostock: "BaoStock", eastmoney: "东方财富数据中心" };
-let dataset = null;\nlet indexDataset = null;\nlet selectedIndex = null;\nlet indexMetric = "pe";\nlet indexRangeYears = 10;
+let dataset = null;
+let indexDataset = null;
+let selectedIndex = null;
+let indexMetric = "pe";
+let indexRangeYears = 10;
 let metric = "pe_ttm";
 let source = "baostock";
 let rangeYears = 10;
@@ -276,7 +281,8 @@ function initIndexPanel(){
   $("indexMeta").textContent="数据更新于 "+(indexDataset.source_status_date||"—");
   renderIndexPanel();
 }
-\nasync function init() {
+
+async function init() {
   try {
     const res=await fetch(DATA_URL,{cache:"no-cache"});
     if(!res.ok) throw new Error("个股数据文件加载失败");
