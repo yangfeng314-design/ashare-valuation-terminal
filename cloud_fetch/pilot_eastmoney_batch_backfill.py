@@ -105,9 +105,9 @@ def fetch_one(item,timeout):
 
 def main():
     ap=argparse.ArgumentParser()
-    ap.add_argument("--limit-per-board",type=int,default=20)
-    ap.add_argument("--workers",type=int,default=3)
-    ap.add_argument("--timeout",type=int,default=35)
+    ap.add_argument("--limit-per-board",type=int,default=5)
+    ap.add_argument("--workers",type=int,default=5)
+    ap.add_argument("--timeout",type=int,default=20)
     args=ap.parse_args()
     if args.limit_per_board<1 or args.workers<1 or args.workers>5:
         raise ValueError("limit-per-board must be >=1; workers must be 1..5")
@@ -165,9 +165,10 @@ def main():
     started=time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures={pool.submit(fetch_one,item,args.timeout):item for item in selected}
-        for future in concurrent.futures.as_completed(futures):
+        for completed,future in enumerate(concurrent.futures.as_completed(futures),start=1):
             result,rows=future.result()
             report["results"].append(result);observations.extend(rows)
+            print("[{}/{}] {} {} {} rows={}".format(completed,len(futures),result.get("board"),result.get("code"),result.get("status"),result.get("returned_rows",0)),flush=True)
     report["results"].sort(key=lambda x:(x["board"],x["code"]))
     report["elapsed_seconds"]=round(time.monotonic()-started,3)
     report["success_count"]=sum(x["status"]=="success" for x in report["results"])
