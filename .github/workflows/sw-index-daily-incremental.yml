@@ -1,0 +1,47 @@
+name: Daily incremental refresh - Shenwan market indices
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloud_fetch/refresh_sw_indices.py'
+      - '.github/workflows/sw-index-daily-incremental.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '45 11 * * 1-5'
+permissions:
+  contents: write
+concurrency:
+  group: sw-index-daily-incremental
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install free data clients
+        run: python -m pip install --upgrade pip akshare pandas
+      - name: Backfill or refresh latest overlap window
+        run: python cloud_fetch/refresh_sw_indices.py --end "$(TZ=Asia/Shanghai date -d 'yesterday' +%F)"
+      - name: Persist validated index history and status
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cloud_fetch/data/sw_market_indices_valuation_daily.csv cloud_fetch/data/sw_market_indices_incremental_status.json
+          if git diff --cached --quiet; then
+            echo "No index data changes; nothing to commit."
+          else
+            git commit -m "Update Shenwan market index valuation history"
+            git push
+          fi
+      - name: Upload index refresh report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sw-index-incremental-${{ github.run_id }}
+          path: cloud_fetch/data/sw_market_indices_incremental_status.json
+          if-no-files-found: warn
+          retention-days: 30
