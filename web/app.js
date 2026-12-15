@@ -193,7 +193,7 @@ function render() {
   $("statCount").textContent=st.valid.length.toLocaleString("zh-CN");
   $("legendText").textContent=sourceNames[source]+" · "+cfg.label;
   $("methodText").textContent=cfg.note;
-  $("methodMeta").textContent="样本数 "+st.valid.length+" · 区间 "+(rows[0]?.date||"—")+" 至 "+(rows[rows.length-1]?.date||"—")+" · 缺失值不填充";
+  $("methodMeta").textContent="有效样本 "+st.valid.length+" · 实际覆盖 "+(rows[0]?.date||"—")+" 至 "+(rows[rows.length-1]?.date||"—")+" · 仅按可用历史计算分位 · 缺失值不填充";
   drawChart(rows,values);
   const r=getRange();
   $("startDate").value=r.start; $("endDate").value=r.end;

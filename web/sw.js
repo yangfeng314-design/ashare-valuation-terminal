@@ -1,4 +1,4 @@
-const CACHE_NAME="ashare-valuation-v4";
+const CACHE_NAME="ashare-valuation-v5";
 const APP_FILES=["./","./index.html","./app.css","./app.js","./manifest.webmanifest","./icon.svg","./data/002028.json","./data/sw-indices.json"];
 self.addEventListener("install",event=>{
   event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(APP_FILES)));
