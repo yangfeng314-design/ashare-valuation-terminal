@@ -11,7 +11,7 @@ on:
       limit_per_board:
         description: Number of securities sampled from each board
         required: false
-        default: '5'
+        default: '15'
       workers:
         description: Concurrent requests (1-5)
         required: false

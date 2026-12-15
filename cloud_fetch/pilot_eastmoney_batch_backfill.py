@@ -32,6 +32,12 @@ def fetch_one(item,timeout):
     result={"code":code,"name":item.get("name",""),"board":item.get("board_source",""),
             "provider":"Eastmoney RPT_VALUEANALYSIS_DET"}
     observations=[]
+    # Eastmoney returned API code 9201 / empty data for all tested BSE symbols.
+    # Mark this source as unsupported rather than misclassifying it as no history.
+    if item.get("board_source")=="北交所":
+        result.update({"status":"unsupported_by_source","reason":"Eastmoney RPT_VALUEANALYSIS_DET returned API code 9201 / empty data for the BSE sample; route to a separately validated source."})
+        result["elapsed_seconds"]=round(time.monotonic()-started,3)
+        return result,observations
     try:
         page=1; reported=None; api_code=None; message=None
         while True:
@@ -172,6 +178,7 @@ def main():
     report["success_count"]=sum(x["status"]=="success" for x in report["results"])
     report["error_count"]=sum(x["status"]=="error" for x in report["results"])
     report["no_history_count"]=sum(x["status"]=="no_history" for x in report["results"])
+    report["unsupported_count"]=sum(x["status"]=="unsupported_by_source" for x in report["results"])
     report["rows_returned"]=len(observations)
     report["duplicate_code_date_keys"]=len(observations)-len({(x["code"],x["date"]) for x in observations})
     if observations:
@@ -185,7 +192,8 @@ def main():
     print(json.dumps({k:v for k,v in report.items() if k!="results"},ensure_ascii=False,indent=2))
     print(json.dumps({"board_results":[{"board":b,"count":sum(x["board"]==b for x in report["results"]),
         "success":sum(x["board"]==b and x["status"]=="success" for x in report["results"]),
-        "errors":sum(x["board"]==b and x["status"]=="error" for x in report["results"])} for b in boards]},ensure_ascii=False,indent=2))
+        "errors":sum(x["board"]==b and x["status"]=="error" for x in report["results"]),
+        "unsupported":sum(x["board"]==b and x["status"]=="unsupported_by_source" for x in report["results"])} for b in boards]},ensure_ascii=False,indent=2))
     if report["duplicate_code_date_keys"]:
         raise RuntimeError("Duplicate (code,date) keys found in pilot output.")
 
