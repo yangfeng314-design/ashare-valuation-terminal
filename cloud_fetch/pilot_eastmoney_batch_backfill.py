@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Bounded, resumable-by-artifact pilot for Eastmoney A-share valuation history.
+
+This is a source/scale pilot only. It does not publish data to the production site
+or overwrite the validated Siyuan/industry-index histories.
+"""
+from __future__ import annotations
+import argparse, concurrent.futures, csv, json, math, sys, time
+from datetime import datetime, timezone
+from pathlib import Path
+import requests
+
+HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+from probe_all_market_sources import universe_probe
+
+URL="https://datacenter-web.eastmoney.com/api/data/v1/get"
+HEADERS={"User-Agent":"Mozilla/5.0 Chrome/131.0 Safari/537.36","Referer":"https://data.eastmoney.com/"}
+FIELDS=["SECURITY_CODE","SECURITY_NAME_ABBR","TRADE_DATE","CLOSE_PRICE","PE_TTM","PE_LAR","PB_MRQ"]
+OUT=HERE/"pilot_backfill"
+
+def suffix(code):
+    return ".BJ" if code.startswith(("4","8")) else (".SH" if code.startswith(("5","6","9")) else ".SZ")
+
+def sample_evenly(rows,n):
+    if len(rows)<=n: return rows
+    if n<=1: return [rows[len(rows)//2]]
+    idx=sorted(set(round(i*(len(rows)-1)/(n-1)) for i in range(n)))
+    return [rows[i] for i in idx]
+
+def fetch_one(item,timeout):
+    code=item["code"]
+    started=time.monotonic()
+    result={"code":code,"name":item.get("name",""),"board":item.get("board_source",""),
+            "provider":"Eastmoney RPT_VALUEANALYSIS_DET"}
+    observations=[]
+    try:
+        page=1; reported=None; api_code=None; message=None
+        while True:
+            params={"reportName":"RPT_VALUEANALYSIS_DET","columns":"ALL",
+                    "filter":f'(SECUCODE="{code}{suffix(code)}")',
+                    "sortColumns":"TRADE_DATE","sortTypes":"-1",
+                    "pageSize":"5000","pageNumber":str(page)}
+            response=requests.get(URL,params=params,headers=HEADERS,timeout=timeout)
+            if response.status_code in (429,500,502,503,504):
+                raise RuntimeError(f"retryable_http_{response.status_code}")
+            response.raise_for_status()
+            payload=response.json()
+            api_code=payload.get("code")
+            message=payload.get("message")
+            block=payload.get("result") or {}
+            rows=block.get("data") or []
+            if reported is None: reported=block.get("count")
+            if not rows:
+                if reported in (None,0,"0"): break
+                raise RuntimeError(f"empty_page_with_reported_count={reported}; api_code={api_code}; message={message}")
+            for row in rows:
+                date=str(row.get("TRADE_DATE") or "")[:10]
+                if not date or date=="None": continue
+                observations.append({
+                    "code":code,"name":row.get("SECURITY_NAME_ABBR") or item.get("name",""),
+                    "board":item.get("board_source",""),"date":date,
+                    "close":row.get("CLOSE_PRICE"),"pe_ttm":row.get("PE_TTM"),
+                    "pe_static":row.get("PE_LAR"),"pb_mrq":row.get("PB_MRQ")
+                })
+            if len(observations)>=int(reported or 0) or len(rows)<5000: break
+            page+=1
+            if page>20: raise RuntimeError("pagination_safety_limit_exceeded")
+            time.sleep(0.2)
+        dates=[r["date"] for r in observations]
+        duplicate=len(dates)-len(set(dates))
+        def valid(field):
+            n=0
+            for r in observations:
+                try:
+                    v=float(r[field])
+                    if math.isfinite(v) and v>0:n+=1
+                except (TypeError,ValueError):pass
+            return n
+        result.update({
+            "status":"success" if observations and duplicate==0 else ("no_history" if not observations else "duplicate_dates"),
+            "api_code":api_code,"api_message":message,
+            "reported_count":int(reported) if reported is not None else None,
+            "returned_rows":len(observations),"pages_fetched":page,
+            "count_matches_returned":reported is not None and len(observations)==int(reported),
+            "date_min":min(dates) if dates else None,"date_max":max(dates) if dates else None,
+            "unique_dates":len(set(dates)),"duplicate_dates":duplicate,
+            "valid_pe_ttm":valid("pe_ttm"),"valid_static_pe":valid("pe_static"),
+            "valid_pb":valid("pb_mrq"),"elapsed_seconds":round(time.monotonic()-started,3)
+        })
+    except Exception as exc:
+        result.update({"status":"error","error":repr(exc),"returned_rows":len(observations),
+                       "elapsed_seconds":round(time.monotonic()-started,3)})
+    return result,observations
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--limit-per-board",type=int,default=20)
+    ap.add_argument("--workers",type=int,default=3)
+    ap.add_argument("--timeout",type=int,default=35)
+    args=ap.parse_args()
+    if args.limit_per_board<1 or args.workers<1 or args.workers>5:
+        raise ValueError("limit-per-board must be >=1; workers must be 1..5")
+    OUT.mkdir(parents=True,exist_ok=True)
+    universe=universe_probe()
+    if universe.get("status") not in ("success","partial") or not universe.get("board_counts"):
+        raise RuntimeError("Unable to build A-share universe; no pilot requests sent.")
+    selected=[]
+    for board,cnt in universe["board_counts"].items():
+        members=sorted([r for r in universe.get("sample",[]) if r.get("board_source")==board],key=lambda x:x["code"])
+        # universe_probe.sample is only a preview; retrieve all records by calling
+        # the exchange list adapters again through the complete result payload.
+        if len(members)<min(cnt,args.limit_per_board):
+            pass
+    # The universe probe exposes board counts and a representative sample only;
+    # build a complete deduplicated universe from its underlying exchange APIs.
+    import akshare as ak
+    calls=[
+        ("stock_info_sh_name_code",{"symbol":"主板A股"},"证券代码","证券简称","SH主板"),
+        ("stock_info_sh_name_code",{"symbol":"科创板"},"证券代码","证券简称","科创板"),
+        ("stock_info_sz_name_code",{"symbol":"A股列表"},"A股代码","A股简称","深交所A股"),
+        ("stock_info_bj_name_code",{},"证券代码","证券简称","北交所"),
+    ]
+    all_rows={}
+    for fn_name,kwargs,code_col,name_col,board in calls:
+        df=getattr(ak,fn_name)(**kwargs)
+        if df is None or df.empty or code_col not in df.columns:
+            raise RuntimeError(f"Universe source failed: {fn_name} {board}")
+        for _,r in df.iterrows():
+            raw=str(r[code_col]).split(".")[0].replace(".0","").zfill(6)
+            if len(raw)==6 and raw.isdigit():
+                all_rows.setdefault(raw,{"code":raw,"name":str(r[name_col]) if name_col in df.columns else "",
+                                          "board_source":board})
+        time.sleep(0.35)
+    boards={}
+    for row in all_rows.values():boards.setdefault(row["board_source"],[]).append(row)
+    for board,rows in boards.items():
+        selected.extend(sample_evenly(sorted(rows,key=lambda x:x["code"]),args.limit_per_board))
+    selected=sorted(selected,key=lambda x:(x["board_source"],x["code"]))
+    report={"retrieved_at_utc":datetime.now(timezone.utc).isoformat(),
+            "scope":"bounded pilot only; no production publication",
+            "universe_count":len(all_rows),"board_counts":{k:len(v) for k,v in boards.items()},
+            "sample_count":len(selected),"limit_per_board":args.limit_per_board,
+            "workers":args.workers,"results":[]}
+    observations=[]
+    started=time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+        futures={pool.submit(fetch_one,item,args.timeout):item for item in selected}
+        for future in concurrent.futures.as_completed(futures):
+            result,rows=future.result()
+            report["results"].append(result);observations.extend(rows)
+    report["results"].sort(key=lambda x:(x["board"],x["code"]))
+    report["elapsed_seconds"]=round(time.monotonic()-started,3)
+    report["success_count"]=sum(x["status"]=="success" for x in report["results"])
+    report["error_count"]=sum(x["status"]=="error" for x in report["results"])
+    report["no_history_count"]=sum(x["status"]=="no_history" for x in report["results"])
+    report["rows_returned"]=len(observations)
+    report["duplicate_code_date_keys"]=len(observations)-len({(x["code"],x["date"]) for x in observations})
+    if observations:
+        observations.sort(key=lambda x:(x["code"],x["date"]))
+        csv_path=OUT/"eastmoney_pilot_history.csv"
+        with csv_path.open("w",newline="",encoding="utf-8-sig") as f:
+            writer=csv.DictWriter(f,fieldnames=["code","name","board","date","close","pe_ttm","pe_static","pb_mrq"])
+            writer.writeheader();writer.writerows(observations)
+    report_path=OUT/"eastmoney_pilot_report.json"
+    report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    print(json.dumps({k:v for k,v in report.items() if k!="results"},ensure_ascii=False,indent=2))
+    print(json.dumps({"board_results":[{"board":b,"count":sum(x["board"]==b for x in report["results"]),
+        "success":sum(x["board"]==b and x["status"]=="success" for x in report["results"]),
+        "errors":sum(x["board"]==b and x["status"]=="error" for x in report["results"])} for b in boards]},ensure_ascii=False,indent=2))
+    if report["duplicate_code_date_keys"]:
+        raise RuntimeError("Duplicate (code,date) keys found in pilot output.")
+
+if __name__=="__main__":main()
