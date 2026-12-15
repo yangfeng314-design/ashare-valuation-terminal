@@ -120,6 +120,35 @@
         <div class="stat-card"><span>有效样本</span><strong id="statCount">—</strong></div>
       </section>
 
+      <section class="chart-panel index-panel">
+        <div class="panel-heading">
+          <div><div class="eyebrow">INDEX VALUATION · SHENWAN</div><h2>申万市场代表性指数估值</h2></div>
+          <div class="source-control"><label for="indexSelect">指数</label><select id="indexSelect"></select></div>
+        </div>
+        <div class="chart-controls">
+          <div class="metric-tabs" aria-label="指数估值指标">
+            <button type="button" class="tab active" data-index-metric="pe">PE</button>
+            <button type="button" class="tab" data-index-metric="pb">PB</button>
+          </div>
+          <div class="range-tabs" aria-label="指数时间范围">
+            <button type="button" data-index-range="1">近1年</button>
+            <button type="button" data-index-range="3">近3年</button>
+            <button type="button" data-index-range="5">近5年</button>
+            <button type="button" data-index-range="10" class="active">近10年</button>
+          </div>
+        </div>
+        <div class="chart-summary">
+          <div><span id="indexMetricLabel">PE</span><strong id="indexCurrent">—</strong><small id="indexSource">申万指数估值</small></div>
+          <div class="percentile-pill"><span>历史分位</span><strong id="indexPercentile">—</strong></div>
+        </div>
+        <div id="indexChartWrap" class="chart-wrap">
+          <div id="indexChartLoading" class="chart-message">正在加载申万指数数据…</div>
+          <svg id="indexChart" viewBox="0 0 1000 360" preserveAspectRatio="none" role="img" aria-label="申万指数历史估值折线图" hidden></svg>
+        </div>
+        <div class="chart-legend"><span class="legend-line"></span><span id="indexLegend">申万指数 · PE</span><span class="legend-note">缺失值断线，不进行插值</span></div>
+        <div class="method-meta" id="indexMeta">—</div>
+      </section>
+
       <section class="method-panel">
         <div class="method-icon">i</div>
         <div>

@@ -1,4 +1,4 @@
-const DATA_URL = "./data/002028.json";
+const DATA_URL = "./data/002028.json";\nconst INDEX_DATA_URL = "./data/sw-indices.json";
 const NS = "http://www.w3.org/2000/svg";
 const configs = {
   pe_ttm: {
@@ -24,7 +24,7 @@ const configs = {
   }
 };
 const sourceNames = { baostock: "BaoStock", eastmoney: "东方财富数据中心" };
-let dataset = null;
+let dataset = null;\nlet indexDataset = null;\nlet selectedIndex = null;\nlet indexMetric = "pe";\nlet indexRangeYears = 10;
 let metric = "pe_ttm";
 let source = "baostock";
 let rangeYears = 10;
@@ -225,15 +225,76 @@ function wire() {
     $("searchHint").textContent=code==="002028"||code==="思源电气"?"已定位：思源电气（002028）":"当前首阶段仅开放思源电气（002028），其他股票数据尚未接入。";
   });
 }
-async function init() {
+
+function indexRows() {
+  if(!selectedIndex) return [];
+  const end=selectedIndex.records[selectedIndex.records.length-1]?.date;
+  if(!end) return [];
+  const start=iso(new Date(dateObj(end).getTime()-indexRangeYears*365.25*86400000));
+  return selectedIndex.records.filter(r=>r.date>=start && r.date<=end);
+}
+function drawIndexChart(rows, key) {
+  const svg=$("indexChart"); svg.replaceChildren();
+  const valid=rows.map((r,i)=>({v:num(r[key]),i})).filter(x=>x.v!=null && x.v>0);
+  if(!valid.length){svg.hidden=true;$("indexChartLoading").hidden=false;$("indexChartLoading").textContent="所选区间没有有效估值数据";return;}
+  $("indexChartLoading").hidden=true;svg.hidden=false;
+  const W=1000,H=360,L=72,R=20,T=18,B=42;
+  let min=Math.min(...valid.map(x=>x.v)),max=Math.max(...valid.map(x=>x.v));
+  if(min===max){min*=.9;max*=1.1;} const pad=(max-min)*.12;min=Math.max(0,min-pad);max+=pad;
+  const x=i=>L+(rows.length<=1?0:i/(rows.length-1))*(W-L-R);
+  const y=v=>T+(max-v)/(max-min)*(H-T-B);
+  const add=(tag,attrs,txt)=>{const el=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>el.setAttribute(k,v));if(txt!=null)el.textContent=txt;svg.appendChild(el);return el;};
+  for(let k=0;k<=4;k++){const v=min+(max-min)*k/4,yy=y(v);add("line",{x1:L,y1:yy,x2:W-R,y2:yy,class:"svg-grid"});add("text",{x:L-12,y:yy+4,"text-anchor":"end",class:"svg-axis"},v.toFixed(1));}
+  for(let k=0;k<5;k++){const i=Math.round(k*(rows.length-1)/4);if(rows[i])add("text",{x:x(i),y:H-12,"text-anchor":"middle",class:"svg-axis"},rows[i].date.slice(0,7));}
+  let segment=[];
+  const flush=()=>{if(segment.length){add("path",{d:segment.map((p,i)=>(i?"L":"M")+p[0].toFixed(2)+","+p[1].toFixed(2)).join(" "),class:"svg-line"});segment=[];}};
+  rows.forEach((r,i)=>{const v=num(r[key]);if(v==null||v<=0){flush();return;}segment.push([x(i),y(v)]);});flush();
+  const last=valid[valid.length-1];add("circle",{cx:x(last.i),cy:y(last.v),r:5,class:"svg-point"});
+}
+function renderIndexPanel(){
+  if(!selectedIndex)return;
+  const rows=indexRows(), key=indexMetric, valid=rows.map(r=>num(r[key])).filter(v=>v!=null&&v>0);
+  const latest=[...rows].reverse().find(r=>num(r[key])!=null&&num(r[key])>0);
+  const current=latest?num(latest[key]):null;
+  const pct=current==null||!valid.length?null:valid.filter(v=>v<=current).length/valid.length*100;
+  $("indexMetricLabel").textContent=indexMetric.toUpperCase();
+  $("indexCurrent").textContent=current==null?"—":current.toFixed(2)+"倍";
+  $("indexPercentile").textContent=pct==null?"暂无":pct.toFixed(1)+"%";
+  $("indexLegend").textContent=selectedIndex.name+" · "+indexMetric.toUpperCase();
+  $("indexMeta").textContent="指数代码 "+selectedIndex.code+" · "+selectedIndex.quality.rows.toLocaleString("zh-CN")+" 条记录 · PE有效 "+selectedIndex.quality.valid_pe+" · PB有效 "+selectedIndex.quality.valid_pb+" · 区间样本 "+valid.length+" · "+selectedIndex.date_range.start+" 至 "+selectedIndex.date_range.end+" · 数据源：申万市场表征 · 缺失值不填充";
+  drawIndexChart(rows,key);
+}
+function initIndexPanel(){
+  const select=$("indexSelect");
+  indexDataset.indices.forEach(item=>{const o=document.createElement("option");o.value=item.code;o.textContent=item.name+"（"+item.code+"）";select.appendChild(o);});
+  selectedIndex=indexDataset.indices.find(x=>x.code==="801003")||indexDataset.indices[0];
+  select.value=selectedIndex.code;
+  select.addEventListener("change",()=>{selectedIndex=indexDataset.indices.find(x=>x.code===select.value);renderIndexPanel();});
+  document.querySelectorAll("[data-index-metric]").forEach(el=>el.addEventListener("click",()=>{indexMetric=el.dataset.indexMetric;document.querySelectorAll("[data-index-metric]").forEach(x=>x.classList.toggle("active",x===el));renderIndexPanel();}));
+  document.querySelectorAll("[data-index-range]").forEach(el=>el.addEventListener("click",()=>{indexRangeYears=Number(el.dataset.indexRange);document.querySelectorAll("[data-index-range]").forEach(x=>x.classList.toggle("active",x===el));renderIndexPanel();}));
+  $("indexSource").textContent="申万指数估值";
+  $("indexMeta").textContent="数据更新于 "+(indexDataset.source_status_date||"—");
+  renderIndexPanel();
+}
+\nasync function init() {
   try {
     const res=await fetch(DATA_URL,{cache:"no-cache"});
-    if(!res.ok) throw new Error("数据文件加载失败");
+    if(!res.ok) throw new Error("个股数据文件加载失败");
     dataset=await res.json();
     renderSourceOptions(); wire(); renderCards(); renderSourceNotes(); render();
   } catch(err) {
-    $("chartLoading").textContent="数据暂时无法加载，请稍后重试。";
-    $("dataStatus").textContent="数据加载失败";
+    $("chartLoading").textContent="个股数据暂时无法加载，请稍后重试。";
+    $("dataStatus").textContent="个股数据加载失败";
+    console.error(err);
+  }
+  try {
+    const res=await fetch(INDEX_DATA_URL,{cache:"no-cache"});
+    if(!res.ok) throw new Error("申万指数数据文件加载失败");
+    indexDataset=await res.json();
+    initIndexPanel();
+  } catch(err) {
+    $("indexChartLoading").textContent="申万指数数据暂不可用；个股估值功能不受影响。";
+    $("indexMeta").textContent="指数数据加载失败："+err.message;
     console.error(err);
   }
 }
