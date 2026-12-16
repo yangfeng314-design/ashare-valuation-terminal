@@ -9,10 +9,12 @@ import argparse, concurrent.futures, csv, json, math, time
 from datetime import datetime, timezone
 from pathlib import Path
 import requests
+import pandas as pd
 
 HERE=Path(__file__).resolve().parent
 
 URL="https://datacenter-web.eastmoney.com/api/data/v1/get"
+CLIST_URL="https://push2.eastmoney.com/api/qt/clist/get"
 HEADERS={"User-Agent":"Mozilla/5.0 Chrome/131.0 Safari/537.36","Referer":"https://data.eastmoney.com/"}
 FIELDS=["SECURITY_CODE","SECURITY_NAME_ABBR","TRADE_DATE","CLOSE_PRICE","PE_TTM","PE_LAR","PB_MRQ"]
 OUT=HERE/"pilot_backfill"
@@ -25,6 +27,38 @@ def sample_evenly(rows,n):
     if n<=1: return [rows[len(rows)//2]]
     idx=sorted(set(round(i*(len(rows)-1)/(n-1)) for i in range(n)))
     return [rows[i] for i in idx]
+
+def eastmoney_board_universe(board,code_col,name_col):
+    """Fallback to Eastmoney's paginated public A-share directory."""
+    filters={
+        "SH主板":"m:1+t:2",
+        "科创板":"m:1+t:23",
+        "深交所A股":"m:0+t:6,m:0+t:80",
+        "北交所":"m:0+t:81",
+    }
+    fs=filters[board]
+    collected=[]
+    total=None
+    for page in range(1,61):
+        params={"pn":str(page),"pz":"100","po":"1","np":"1","fltt":"2","invt":"2",
+                "fid":"f3","fs":fs,"fields":"f12,f13,f14"}
+        response=requests.get(CLIST_URL,params=params,headers=HEADERS,timeout=20)
+        response.raise_for_status()
+        data=(response.json().get("data") or {})
+        diff=data.get("diff") or []
+        rows=list(diff.values()) if isinstance(diff,dict) else diff
+        if total is None: total=data.get("total")
+        if not rows: break
+        for row in rows:
+            code=str(row.get("f12") or "").strip()
+            name=str(row.get("f14") or "").strip()
+            if code: collected.append({code_col:code,name_col:name})
+        if len(collected)>=int(total or 0) or len(rows)<100: break
+        time.sleep(0.15)
+    if not collected:
+        raise RuntimeError(f"Eastmoney clist returned no securities for {board} ({fs})")
+    return pd.DataFrame(collected)
+
 
 def fetch_one(item,timeout):
     code=item["code"]
@@ -144,7 +178,14 @@ def main():
                 if attempt<2: time.sleep(1.5*(attempt+1))
         if df is None or df.empty or code_col not in df.columns:
             # Exchange-native endpoints can be unreachable from hosted runners.
-            # Fall back to consolidated public lists, then filter strictly by board.
+            # Eastmoney's own paginated security directory is the first fallback.
+            try:
+                df=eastmoney_board_universe(board,code_col,name_col)
+                source_used="eastmoney_clist"
+            except Exception as fallback_error:
+                last_error=fallback_error
+        if df is None or df.empty or code_col not in df.columns:
+            # Last-resort AKShare consolidated lists, filtered strictly by board.
             for fallback_name in ("stock_info_a_code_name","stock_zh_a_spot_em"):
                 try:
                     fallback=getattr(ak,fallback_name)()
