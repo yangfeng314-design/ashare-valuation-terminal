@@ -35,16 +35,17 @@
 
       <section class="search-panel">
         <div class="stock-identity">
-          <div class="stock-symbol">002028</div>
-          <div><strong>思源电气</strong><span>深圳证券交易所 · 电网设备</span></div>
+          <div class="stock-symbol" id="stockSymbol">002028</div>
+          <div><strong id="stockName">思源电气</strong><span id="stockExchange">深圳证券交易所 · 电网设备</span></div>
         </div>
         <form id="searchForm" class="search-form">
           <label for="stockSearch">股票代码 / 名称</label>
           <div class="search-input-row">
-            <input id="stockSearch" value="002028" autocomplete="off" aria-label="股票代码或名称">
+            <input id="stockSearch" value="002028" list="stockSuggestions" autocomplete="off" aria-label="股票代码或名称">
+            <datalist id="stockSuggestions"></datalist>
             <button type="submit">查询</button>
           </div>
-          <small id="searchHint">首阶段先验收思源电气，后续扩展全A股。</small>
+          <small id="searchHint">支持查询已接入股票；数据缺失时明确提示，不估算补齐。</small>
         </form>
       </section>
 

@@ -1,5 +1,6 @@
 const DATA_URL = "./data/002028.json";
 const INDEX_DATA_URL = "./data/sw-indices.json";
+const STOCKS_MANIFEST_URL = "./data/stocks/manifest.json";
 const NS = "http://www.w3.org/2000/svg";
 const configs = {
   pe_ttm: {
@@ -27,6 +28,8 @@ const configs = {
 const sourceNames = { baostock: "BaoStock", eastmoney: "东方财富数据中心" };
 let dataset = null;
 let indexDataset = null;
+let stockManifest = null;
+let activeSecurityCode = "002028";
 let selectedIndex = null;
 let indexMetric = "pe";
 let indexRangeYears = 10;
@@ -77,14 +80,19 @@ function currentRows() { return dataset.records; }
 
 function setMetric(next) {
   metric = next;
-  source = configs[metric].defaultSource;
+  const preferred = activeSecurityCode === "002028" ? "baostock" : "eastmoney";
+  source = configs[metric].keys[preferred] ? preferred : configs[metric].defaultSource;
   document.querySelectorAll("[data-metric]").forEach(el=>el.classList.toggle("active",el.dataset.metric===metric));
   renderSourceOptions();
   render();
 }
 function renderSourceOptions() {
   const select = $("sourceSelect");
-  const keys = Object.keys(configs[metric].keys);
+  const keys = Object.keys(configs[metric].keys).filter(k =>
+    dataset.records.some(row => num(row[configs[metric].keys[k]]) != null)
+  );
+  if (!keys.length) keys.push(...Object.keys(configs[metric].keys));
+  if (!keys.includes(source)) source = keys[0];
   select.innerHTML = "";
   keys.forEach(k=>{
     const opt=document.createElement("option");
@@ -173,8 +181,10 @@ function renderCards() {
     ["pe_static","cardPeStatic","cardPeStaticPct","eastmoney"],
     ["pb","cardPb","cardPbPct","baostock"]
   ];
-  mappings.forEach(([m,valueId,pctId,s])=>{
+  const preferred = activeSecurityCode === "002028" ? "baostock" : "eastmoney";
+  mappings.forEach(([m,valueId,pctId,defaultSource])=>{
     const all=dataset.records;
+    const s = configs[m].keys[preferred] ? preferred : defaultSource;
     const st=stats(all,m,s);
     $(valueId).textContent=format(st.last);
     $(pctId).textContent=st.percentile==null?"暂无分位":st.percentile.toFixed(1)+"%";
@@ -200,9 +210,14 @@ function render() {
 }
 function renderSourceNotes() {
   const r=dataset.records;
+  const security=dataset.security||{};
+  const code=security.code||activeSecurityCode;
+  const name=security.name||"";
   $("latestDate").textContent=r[r.length-1].date;
-  $("dataStatus").textContent=r.length.toLocaleString("zh-CN")+"条日频记录已加载";
-  $("methodMeta").textContent="BaoStock 2016-12-09起 · 东方财富 2018-01-02起";
+  $("dataStatus").textContent=(name?name+"（"+code+"）· ":"")+r.length.toLocaleString("zh-CN")+"条日频记录已加载";
+  if ($("stockSymbol")) $("stockSymbol").textContent=code;
+  if ($("stockName")) $("stockName").textContent=name||code;
+  if ($("stockExchange")) $("stockExchange").textContent=security.board||security.exchange||"历史估值数据";
 }
 function wire() {
   document.querySelectorAll(".metric-card,.tab").forEach(el=>el.addEventListener("click",()=>setMetric(el.dataset.metric)));
@@ -224,10 +239,49 @@ function wire() {
     document.querySelectorAll("[data-range]").forEach(x=>x.classList.toggle("active",x.dataset.range==="10"));
     render();
   });
-  $("searchForm").addEventListener("submit",e=>{
+  $("searchForm").addEventListener("submit",async e=>{
     e.preventDefault();
-    const code=$("stockSearch").value.trim();
-    $("searchHint").textContent=code==="002028"||code==="思源电气"?"已定位：思源电气（002028）":"当前首阶段仅开放思源电气（002028），其他股票数据尚未接入。";
+    const query=$("stockSearch").value.trim();
+    const normalized=query.toUpperCase();
+    const item = normalized==="002028" || query==="思源电气"
+      ? {code:"002028",name:"思源电气"}
+      : stockManifest?.securities?.find(x=>x.code===query || x.name===query);
+    if (!item) {
+      $("searchHint").textContent=/^\\d{6}$/.test(query) && /^[489]/.test(query)
+        ? "北交所历史估值数据源尚未验证，暂不展示估算值。"
+        : "未找到已接入的股票历史估值数据；尚未覆盖的股票不会用估算值代替。";
+      return;
+    }
+    const submit=$("searchForm").querySelector('button[type="submit"]');
+    submit.disabled=true;
+    $("searchHint").textContent="正在加载 "+item.name+"（"+item.code+"）历史数据…";
+    try {
+      let next;
+      if (item.code==="002028") {
+        const response=await fetch(DATA_URL,{cache:"no-cache"});
+        if(!response.ok) throw new Error("个股数据文件加载失败");
+        next=await response.json();
+      } else {
+        if(!("DecompressionStream" in window)) throw new Error("当前浏览器不支持压缩数据解码，请升级浏览器。");
+        const response=await fetch("./data/stocks/"+item.code+".json.gz",{cache:"no-cache"});
+        if(!response.ok) throw new Error("该股票历史估值数据尚未发布。");
+        const stream=response.body.pipeThrough(new DecompressionStream("gzip"));
+        next=await new Response(stream).json();
+      }
+      dataset=next;
+      activeSecurityCode=item.code;
+      metric="pe_ttm";
+      source=configs[metric].keys[item.code==="002028"?"baostock":"eastmoney"]?"baostock":"eastmoney";
+      rangeYears=10;startOverride=null;endOverride=null;
+      document.querySelectorAll("[data-metric]").forEach(el=>el.classList.toggle("active",el.dataset.metric===metric));
+      document.querySelectorAll("[data-range]").forEach(el=>el.classList.toggle("active",el.dataset.range==="10"));
+      renderSourceOptions();renderCards();renderSourceNotes();render();
+      $("searchHint").textContent="已加载 "+(dataset.security?.name||item.name)+"（"+item.code+"）；分位仅按可用正值样本计算。";
+    } catch(err) {
+      $("searchHint").textContent=err.message||"数据加载失败，请稍后重试。";
+    } finally {
+      submit.disabled=false;
+    }
   });
 }
 
@@ -283,6 +337,19 @@ function initIndexPanel(){
 }
 
 async function init() {
+  try {
+    const manifestResponse=await fetch(STOCKS_MANIFEST_URL,{cache:"no-cache"});
+    if(manifestResponse.ok){
+      stockManifest=await manifestResponse.json();
+      const datalist=$("stockSuggestions");
+      stockManifest.securities.forEach(item=>{
+        const option=document.createElement("option");
+        option.value=item.code;
+        option.label=item.name+" · "+item.board;
+        datalist.appendChild(option);
+      });
+    }
+  } catch(err) { console.warn("股票目录暂不可用",err); }
   try {
     const res=await fetch(DATA_URL,{cache:"no-cache"});
     if(!res.ok) throw new Error("个股数据文件加载失败");
