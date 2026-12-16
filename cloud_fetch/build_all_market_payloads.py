@@ -42,7 +42,7 @@ def main():
         raise ValueError(f"Missing required columns: {missing}")
     df = df[REQUIRED].copy()
     df["code"] = df["code"].str.strip().str.zfill(6)
-    if not df["code"].str.fullmatch(r"\\d{6}").all():
+    if not df["code"].str.fullmatch(r"\d{6}").all():
         raise ValueError("Invalid security code")
     df["date"] = pd.to_datetime(df["date"], errors="raise").dt.strftime("%Y-%m-%d")
     duplicates = df.duplicated(["code", "date"])
