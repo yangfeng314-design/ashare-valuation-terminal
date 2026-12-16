@@ -75,6 +75,9 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
         continue-on-error: true
+      - name: Wait for Pages artifact metadata propagation
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 15
       - name: Retry GitHub Pages deployment if artifact lookup was temporarily unavailable
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
