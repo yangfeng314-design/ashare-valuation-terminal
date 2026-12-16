@@ -1,0 +1,58 @@
+name: All-market historical backfill
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloud_fetch/pilot_eastmoney_batch_backfill.py'
+      - 'cloud_fetch/build_all_market_payloads.py'
+      - '.github/workflows/all-market-full-backfill.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: all-market-full-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install free data clients
+        run: python -m pip install --upgrade pip akshare pandas requests
+      - name: Fetch historical valuation for the full current A-share universe
+        run: |
+          python cloud_fetch/pilot_eastmoney_batch_backfill.py --workers 5 --offset 0 --batch-size 6000 --flush-rows 25000
+      - name: Build compressed per-security payloads
+        run: |
+          python cloud_fetch/build_all_market_payloads.py --input cloud_fetch/pilot_backfill/eastmoney_pilot_history.csv --output cloud_fetch/pilot_backfill/payloads
+      - name: Enforce full-universe quality gate
+        run: |
+          python -c "import json; from pathlib import Path; r=json.loads(Path('cloud_fetch/pilot_backfill/eastmoney_pilot_report.json').read_text()); m=json.loads(Path('cloud_fetch/pilot_backfill/payloads/manifest.json').read_text()); assert r['sample_count']==r['universe_count'], 'incomplete universe'; assert r['error_count']==0, 'source errors'; assert r['duplicate_code_date_keys']==0, 'duplicate dates'; assert m['security_count']==r['success_count'], 'payload count mismatch'; assert m['missing_values_filled'] is False, 'missing values filled'; assert r['success_count']+r['unsupported_count']==r['sample_count'], 'outcomes do not reconcile'; print(json.dumps({'universe':r['universe_count'],'successful':r['success_count'],'unsupported':r['unsupported_count'],'rows':r['rows_returned'],'duplicates':r['duplicate_code_date_keys'],'full_10y_coverage':sum(1 for x in m['securities'] if x['full_10y_coverage'])},ensure_ascii=False))"
+      - name: Upload all-market stock payloads
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-market-stock-payloads-\${{ github.run_id }}
+          path: cloud_fetch/pilot_backfill/payloads/
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Upload raw history and coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-market-raw-\${{ github.run_id }}
+          path: |
+            cloud_fetch/pilot_backfill/eastmoney_pilot_history.csv
+            cloud_fetch/pilot_backfill/eastmoney_pilot_report.json
+          if-no-files-found: warn
+          retention-days: 90
