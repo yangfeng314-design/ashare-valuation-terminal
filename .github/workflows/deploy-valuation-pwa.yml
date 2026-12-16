@@ -16,11 +16,12 @@ on:
       - '.github/workflows/deploy-valuation-pwa.yml'
   workflow_dispatch:
   workflow_run:
-    workflows: ["Daily incremental valuation refresh - Siyuan Electric", "Daily incremental refresh - Shenwan market indices"]
+    workflows: ["Daily incremental valuation refresh - Siyuan Electric", "Daily incremental refresh - Shenwan market indices", "All-market historical backfill"]
     types: [completed]
     branches: [main]
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -50,6 +51,27 @@ jobs:
           python-version: '3.11'
       - name: Install free data clients
         run: python -m pip install --upgrade pip baostock pandas 'exchange-calendars>=4.5,<5' requests
+      - name: Find latest successful all-market backfill
+        id: all_market_run
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "all-market-full-backfill.yml",
+              status: "success",
+              per_page: 1
+            });
+            core.setOutput("run_id", runs.data.workflow_runs[0]?.id?.toString() || "");
+      - name: Download all-market stock payloads
+        if: steps.all_market_run.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: all-market-stock-payloads-${{ steps.all_market_run.outputs.run_id }}
+          path: cloud_fetch/all_market_payloads
+          run-id: ${{ steps.all_market_run.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Load persisted, validated daily history
         run: |
           test -s cloud_fetch/data/002028_valuation_daily.csv
@@ -67,6 +89,10 @@ jobs:
           cp -R web/. site/
           python cloud_fetch/build_web_data.py --output site/data/002028.json
           python cloud_fetch/build_sw_index_web_data.py --output site/data/sw-indices.json
+          if [ -d cloud_fetch/all_market_payloads ]; then
+            mkdir -p site/data/stocks
+            cp -R cloud_fetch/all_market_payloads/. site/data/stocks/
+          fi
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
         with:
