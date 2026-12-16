@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Pilot BaoStock's historical valuation coverage across the current SH/SZ A-share universe.
+
+BaoStock PE-TTM and PB-MRQ are kept as separate provider series; they are never
+spliced into Eastmoney values. Static PE is not supplied by this endpoint.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import time
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import baostock as bs
+import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "cloud_fetch" / "baostock_pilot"
+MANIFEST_URL = "https://yangfeng314-design.github.io/ashare-valuation-terminal/data/stocks/manifest.json"
+FIELDS = "date,code,close,peTTM,pbMRQ"
+
+
+def sample_evenly(rows: list[dict], count: int) -> list[dict]:
+    rows = sorted(rows, key=lambda item: item["code"])
+    if len(rows) <= count:
+        return rows
+    if count <= 1:
+        return [rows[len(rows) // 2]]
+    indices = sorted({round(i * (len(rows) - 1) / (count - 1)) for i in range(count)})
+    return [rows[index] for index in indices]
+
+
+def provider_code(code: str) -> str:
+    if code.startswith(("60", "68")):
+        return "sh." + code
+    if code.startswith(("00", "30")):
+        return "sz." + code
+    raise ValueError(f"BaoStock pilot excludes unsupported board/code: {code}")
+
+
+def numeric_valid(rows: list[dict], field: str) -> int:
+    count = 0
+    for row in rows:
+        try:
+            value = float(row.get(field, ""))
+            if math.isfinite(value) and value > 0:
+                count += 1
+        except (TypeError, ValueError):
+            pass
+    return count
+
+
+def fetch_one(item: dict, start: str, end: str) -> tuple[dict, list[dict]]:
+    code = item["code"]
+    result = {
+        "code": code,
+        "name": item.get("name", ""),
+        "board": item.get("board", ""),
+        "provider_code": provider_code(code),
+    }
+    last_error = None
+    for attempt in range(3):
+        try:
+            rs = bs.query_history_k_data_plus(
+                result["provider_code"], FIELDS,
+                start_date=start, end_date=end,
+                frequency="d", adjustflag="3",
+            )
+            if getattr(rs, "error_code", "1") != "0":
+                raise RuntimeError(getattr(rs, "error_msg", "BaoStock query failed"))
+            rows = []
+            while rs.next():
+                rows.append(dict(zip(rs.fields, rs.get_row_data())))
+                if getattr(rs, "error_code", "0") != "0":
+                    raise RuntimeError(getattr(rs, "error_msg", "BaoStock page read failed"))
+            dates = [row.get("date", "") for row in rows if row.get("date")]
+            duplicate_dates = len(dates) - len(set(dates))
+            if not rows:
+                result.update({"status": "no_history", "returned_rows": 0})
+                return result, []
+            if duplicate_dates:
+                result.update({"status": "duplicate_dates", "returned_rows": len(rows),
+                               "duplicate_dates": duplicate_dates})
+                return result, []
+            result.update({
+                "status": "success",
+                "returned_rows": len(rows),
+                "date_start": min(dates),
+                "date_end": max(dates),
+                "unique_dates": len(set(dates)),
+                "duplicate_dates": 0,
+                "valid_pe_ttm": numeric_valid(rows, "peTTM"),
+                "valid_pb_mrq": numeric_valid(rows, "pbMRQ"),
+                "full_10y_coverage": min(dates) <= (date.fromisoformat(end).replace(year=date.fromisoformat(end).year - 10)).isoformat(),
+            })
+            normalized = [{
+                "code": code,
+                "name": item.get("name", ""),
+                "board": item.get("board", ""),
+                "date": row.get("date"),
+                "close": row.get("close") or None,
+                "pe_ttm_baostock": row.get("peTTM") or None,
+                "pb_mrq_baostock": row.get("pbMRQ") or None,
+            } for row in rows]
+            return result, normalized
+        except Exception as exc:
+            last_error = repr(exc)
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+    result.update({"status": "error", "error": last_error})
+    return result, []
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--manifest", default="cloud_fetch/input/manifest.json")
+    parser.add_argument("--sample-per-board", type=int, default=30)
+    parser.add_argument("--start", default="2016-12-09")
+    parser.add_argument("--end", default=(date.today()).isoformat())
+    args = parser.parse_args()
+    if args.sample_per_board < 1 or args.start > args.end:
+        raise ValueError("Invalid sample size or date range")
+
+    manifest_path = Path(args.manifest)
+    if manifest_path.exists():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    else:
+        response = requests.get(MANIFEST_URL, timeout=30)
+        response.raise_for_status()
+        manifest = response.json()
+    securities = manifest.get("securities", [])
+    if len(securities) < 5000:
+        raise RuntimeError(f"Published stock manifest is incomplete: {len(securities)} securities")
+
+    eligible = [item for item in securities if item.get("board") in ("SH主板", "科创板", "深交所A股")]
+    boards: dict[str, list[dict]] = {}
+    for item in eligible:
+        boards.setdefault(item["board"], []).append(item)
+    selected = []
+    for board in ("SH主板", "科创板", "深交所A股"):
+        selected.extend(sample_evenly(boards.get(board, []), args.sample_per_board))
+    if not selected:
+        raise RuntimeError("No BaoStock-eligible securities found in manifest")
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    login = bs.login()
+    if getattr(login, "error_code", "1") != "0":
+        raise RuntimeError("BaoStock login failed: " + getattr(login, "error_msg", "unknown"))
+    results, observations = [], []
+    started = time.monotonic()
+    try:
+        for index, item in enumerate(selected, start=1):
+            result, rows = fetch_one(item, args.start, args.end)
+            results.append(result)
+            observations.extend(rows)
+            print(f"[{index}/{len(selected)}] {result['board']} {result['code']} "
+                  f"{result['status']} rows={result.get('returned_rows', 0)}", flush=True)
+            time.sleep(0.12)
+    finally:
+        bs.logout()
+
+    csv_path = OUT / "baostock_pilot_history.csv"
+    fields = ["code", "name", "board", "date", "close", "pe_ttm_baostock", "pb_mrq_baostock"]
+    observations.sort(key=lambda row: (row["code"], row["date"]))
+    with csv_path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(observations)
+
+    report = {
+        "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
+        "scope": "balanced_SH_SZ_A_share_source_pilot",
+        "provider": "BaoStock",
+        "manifest_security_count": manifest.get("security_count"),
+        "eligible_security_count": len(eligible),
+        "board_counts": {board: len(rows) for board, rows in boards.items()},
+        "sample_per_board": args.sample_per_board,
+        "sample_count": len(selected),
+        "requested_start": args.start,
+        "requested_end": args.end,
+        "success_count": sum(row["status"] == "success" for row in results),
+        "no_history_count": sum(row["status"] == "no_history" for row in results),
+        "error_count": sum(row["status"] == "error" for row in results),
+        "duplicate_security_count": sum(row["status"] == "duplicate_dates" for row in results),
+        "rows_returned": len(observations),
+        "full_10y_coverage_count": sum(row.get("full_10y_coverage", False) for row in results),
+        "missing_values_filled": False,
+        "static_pe": "not_provided_by_baostock_endpoint",
+        "north_exchange": "not_included; requires a separately validated provider",
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+        "results": results,
+    }
+    report_path = OUT / "baostock_pilot_report.json"
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps({key: value for key, value in report.items() if key != "results"},
+                     ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
