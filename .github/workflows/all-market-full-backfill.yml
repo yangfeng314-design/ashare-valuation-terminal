@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: all-market-full-backfill
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   backfill:

@@ -210,6 +210,7 @@ def main():
         if df is None or df.empty or code_col not in df.columns:
             raise RuntimeError(f"Universe source failed: {fn_name} {board}: {last_error!r}")
         universe_sources[board]=source_used
+        print(f"Universe {board}: {len(df)} securities via {source_used}",flush=True)
         for _,r in df.iterrows():
             raw=str(r[code_col]).split(".")[0].replace(".0","").zfill(6)
             if len(raw)==6 and raw.isdigit():
