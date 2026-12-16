@@ -6,7 +6,6 @@ on:
     paths:
       - 'cloud_fetch/pilot_eastmoney_batch_backfill.py'
       - 'cloud_fetch/build_all_market_payloads.py'
-      - '.github/workflows/all-market-full-backfill.yml'
   workflow_dispatch:
 
 permissions:
@@ -42,7 +41,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: all-market-stock-payloads-\${{ github.run_id }}
+          name: all-market-stock-payloads
           path: cloud_fetch/pilot_backfill/payloads/
           if-no-files-found: warn
           retention-days: 90
@@ -50,7 +49,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: all-market-raw-\${{ github.run_id }}
+          name: all-market-raw
           path: |
             cloud_fetch/pilot_backfill/eastmoney_pilot_history.csv
             cloud_fetch/pilot_backfill/eastmoney_pilot_report.json
