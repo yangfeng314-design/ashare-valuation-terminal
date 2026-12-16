@@ -6,6 +6,7 @@ on:
       - 'cloud_fetch/pilot_eastmoney_batch_backfill.py'
       - '.github/workflows/eastmoney-batch-pilot.yml'
       - 'cloud_fetch/probe_all_market_sources.py'
+      - 'cloud_fetch/build_all_market_payloads.py'
   workflow_dispatch:
     inputs:
       limit_per_board:
@@ -43,6 +44,9 @@ jobs:
       - name: Run bounded historical backfill pilot
         run: |
           python cloud_fetch/pilot_eastmoney_batch_backfill.py --limit-per-board "${{ inputs.limit_per_board || '15' }}" --workers "${{ inputs.workers || '5' }}" --offset "${{ inputs.offset || '0' }}" --batch-size "${{ inputs.batch_size || '100' }}"
+      - name: Build compressed per-security JSON payloads for the pilot
+        run: |
+          python cloud_fetch/build_all_market_payloads.py --input cloud_fetch/pilot_backfill/eastmoney_pilot_history.csv --output cloud_fetch/pilot_backfill/payloads
       - name: Upload raw pilot data and coverage report
         if: always()
         uses: actions/upload-artifact@v4
