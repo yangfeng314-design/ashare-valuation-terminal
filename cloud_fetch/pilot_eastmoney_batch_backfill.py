@@ -160,7 +160,8 @@ def main():
     boards={}
     for row in all_rows.values():boards.setdefault(row["board_source"],[]).append(row)
     for board,rows in boards.items():
-        selected.extend(sample_evenly(sorted(rows,key=lambda x:x["code"]),args.limit_per_board))
+        ordered=sorted(rows,key=lambda x:x["code"])
+        selected.extend(ordered if args.batch_size else sample_evenly(ordered,args.limit_per_board))
     selected=sorted(selected,key=lambda x:(x["board_source"],x["code"]))
     if args.batch_size:
         selected=selected[args.offset:args.offset+args.batch_size]
