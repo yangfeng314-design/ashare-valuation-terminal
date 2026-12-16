@@ -45,6 +45,13 @@ const $ = (id) => document.getElementById(id);
 const num = (v) => v == null || v === "" ? null : (Number.isFinite(Number(v)) ? Number(v) : null);
 const format = (v) => v == null ? "—" : Number(v).toFixed(2) + "倍";
 const dateObj = (s) => new Date(s + "T00:00:00Z");
+function hasTenYearCoverage(start, end, explicit) {
+  if (explicit !== undefined) return explicit === true;
+  if (!start || !end) return false;
+  const threshold = dateObj(end);
+  threshold.setUTCFullYear(threshold.getUTCFullYear() - 10);
+  return dateObj(start) <= threshold;
+}
 const iso = (d) => d.toISOString().slice(0,10);
 
 function metricValue(row, m = metric, s = source) {
@@ -214,7 +221,9 @@ function renderSourceNotes() {
   const code=security.code||activeSecurityCode;
   const name=security.name||"";
   $("latestDate").textContent=r[r.length-1].date;
-  $("dataStatus").textContent=(name?name+"（"+code+"）· ":"")+r.length.toLocaleString("zh-CN")+"条日频记录已加载";
+  const range=dataset.date_range||{start:r[0]?.date,end:r[r.length-1]?.date};
+  const tenYear=hasTenYearCoverage(range.start,range.end,dataset.data_quality?.full_10y_coverage);
+  $("dataStatus").textContent=(name?name+"（"+code+"）· ":"")+r.length.toLocaleString("zh-CN")+"条日频记录 · "+range.start+"至"+range.end+" · "+(tenYear?"覆盖满10年":"历史不足10年");
   if ($("stockSymbol")) $("stockSymbol").textContent=code;
   if ($("stockName")) $("stockName").textContent=name||code;
   if ($("stockExchange")) $("stockExchange").textContent=security.board||security.exchange||"历史估值数据";
@@ -276,7 +285,9 @@ function wire() {
       document.querySelectorAll("[data-metric]").forEach(el=>el.classList.toggle("active",el.dataset.metric===metric));
       document.querySelectorAll("[data-range]").forEach(el=>el.classList.toggle("active",el.dataset.range==="10"));
       renderSourceOptions();renderCards();renderSourceNotes();render();
-      $("searchHint").textContent="已加载 "+(dataset.security?.name||item.name)+"（"+item.code+"）；分位仅按可用正值样本计算。";
+      const range=dataset.date_range||{start:dataset.records[0]?.date,end:dataset.records[dataset.records.length-1]?.date};
+      const tenYear=hasTenYearCoverage(range.start,range.end,dataset.data_quality?.full_10y_coverage);
+      $("searchHint").textContent="已加载 "+(dataset.security?.name||item.name)+"（"+item.code+"）；历史覆盖 "+range.start+" 至 "+range.end+"（"+(tenYear?"满10年":"不足10年")+"）；分位仅按可用正值样本计算。";
     } catch(err) {
       $("searchHint").textContent=err.message||"数据加载失败，请稍后重试。";
     } finally {
@@ -341,6 +352,8 @@ async function init() {
     const manifestResponse=await fetch(STOCKS_MANIFEST_URL,{cache:"no-cache"});
     if(manifestResponse.ok){
       stockManifest=await manifestResponse.json();
+      const listedCount=stockManifest.security_count||stockManifest.securities?.length||0;
+      $("searchHint").textContent="已接入"+listedCount.toLocaleString("zh-CN")+"只沪深A股（含科创板、创业板）；北交所暂未接入。历史起始日因股票而异，10年覆盖以个股实际数据为准。";
       const datalist=$("stockSuggestions");
       stockManifest.securities.forEach(item=>{
         const option=document.createElement("option");
