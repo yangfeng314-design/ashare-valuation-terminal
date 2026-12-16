@@ -152,7 +152,7 @@ def main():
                     fname=next((col for col in fallback.columns if str(col) in ("name","名称","证券简称","A股简称")),None)
                     if not fcode:
                         continue
-                    norm=fallback[fcode].astype(str).str.extract(r"(\\d{6})",expand=False).fillna("")
+                    norm=fallback[fcode].astype(str).str.extract(r"(\d{6})",expand=False).fillna("")
                     if board=="SH主板": mask=norm.str.startswith("60")
                     elif board=="科创板": mask=norm.str.startswith(("688","689"))
                     elif board=="深交所A股": mask=norm.str.startswith(("00","30"))
