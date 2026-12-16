@@ -247,7 +247,7 @@ function wire() {
       ? {code:"002028",name:"思源电气"}
       : stockManifest?.securities?.find(x=>x.code===query || x.name===query);
     if (!item) {
-      $("searchHint").textContent=/^\\d{6}$/.test(query) && /^[489]/.test(query)
+      $("searchHint").textContent=/^\d{6}$/.test(query) && /^[489]/.test(query)
         ? "北交所历史估值数据源尚未验证，暂不展示估算值。"
         : "未找到已接入的股票历史估值数据；尚未覆盖的股票不会用估算值代替。";
       return;
@@ -271,7 +271,7 @@ function wire() {
       dataset=next;
       activeSecurityCode=item.code;
       metric="pe_ttm";
-      source=configs[metric].keys[item.code==="002028"?"baostock":"eastmoney"]?"baostock":"eastmoney";
+      source=(item.code==="002028" && configs[metric].keys.baostock)?"baostock":"eastmoney";
       rangeYears=10;startOverride=null;endOverride=null;
       document.querySelectorAll("[data-metric]").forEach(el=>el.classList.toggle("active",el.dataset.metric===metric));
       document.querySelectorAll("[data-range]").forEach(el=>el.classList.toggle("active",el.dataset.range==="10"));
