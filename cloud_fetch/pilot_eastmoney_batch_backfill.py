@@ -130,8 +130,9 @@ def main():
         ("stock_info_bj_name_code",{},"证券代码","证券简称","北交所"),
     ]
     all_rows={}
+    universe_sources={}
     for fn_name,kwargs,code_col,name_col,board in calls:
-        df=None; last_error=None
+        df=None; last_error=None; source_used=fn_name
         for attempt in range(3):
             try:
                 df=getattr(ak,fn_name)(**kwargs)
@@ -141,17 +142,33 @@ def main():
             except Exception as exc:
                 last_error=exc
                 if attempt<2: time.sleep(1.5*(attempt+1))
-        if (df is None or df.empty or code_col not in df.columns) and board=="深交所A股":
-            fallback=ak.stock_info_a_code_name()
-            fcode=next((c for c in fallback.columns if str(c) in ("code","代码","证券代码")),None)
-            fname=next((c for c in fallback.columns if str(c) in ("name","名称","证券简称")),None)
-            if fcode:
-                norm=fallback[fcode].astype(str).str.replace(r"\\.0$","",regex=True).str.zfill(6)
-                mask=norm.str.startswith(("00","30"))
-                df=fallback.loc[mask].copy();df[code_col]=norm.loc[mask].values
-                if fname: df[name_col]=fallback.loc[mask,fname].astype(str).values
+        if df is None or df.empty or code_col not in df.columns:
+            # Exchange-native endpoints can be unreachable from hosted runners.
+            # Fall back to consolidated public lists, then filter strictly by board.
+            for fallback_name in ("stock_info_a_code_name","stock_zh_a_spot_em"):
+                try:
+                    fallback=getattr(ak,fallback_name)()
+                    fcode=next((col for col in fallback.columns if str(col) in ("code","代码","证券代码","A股代码")),None)
+                    fname=next((col for col in fallback.columns if str(col) in ("name","名称","证券简称","A股简称")),None)
+                    if not fcode:
+                        continue
+                    norm=fallback[fcode].astype(str).str.extract(r"(\\d{6})",expand=False).fillna("")
+                    if board=="SH主板": mask=norm.str.startswith("60")
+                    elif board=="科创板": mask=norm.str.startswith(("688","689"))
+                    elif board=="深交所A股": mask=norm.str.startswith(("00","30"))
+                    else: mask=norm.str.startswith(("4","8","92"))
+                    if not mask.any():
+                        continue
+                    df=fallback.loc[mask].copy()
+                    df[code_col]=norm.loc[mask].values
+                    if fname: df[name_col]=fallback.loc[mask,fname].astype(str).values
+                    source_used=fallback_name
+                    break
+                except Exception as fallback_error:
+                    last_error=fallback_error
         if df is None or df.empty or code_col not in df.columns:
             raise RuntimeError(f"Universe source failed: {fn_name} {board}: {last_error!r}")
+        universe_sources[board]=source_used
         for _,r in df.iterrows():
             raw=str(r[code_col]).split(".")[0].replace(".0","").zfill(6)
             if len(raw)==6 and raw.isdigit():
@@ -177,7 +194,7 @@ def main():
         selected=sorted(selected,key=lambda x:(x["board_source"],x["code"]))
     report={"retrieved_at_utc":datetime.now(timezone.utc).isoformat(),
             "scope":"bounded pilot only; no production publication",
-            "universe_count":len(all_rows),"board_counts":{k:len(v) for k,v in boards.items()},
+            "universe_count":len(all_rows),"board_counts":{k:len(v) for k,v in boards.items()},"universe_sources":universe_sources,
             "sample_count":len(selected),"limit_per_board":args.limit_per_board,
             "universe_offset":args.offset,"batch_size":args.batch_size or None,
             "batch_end_exclusive":args.offset+len(selected),
