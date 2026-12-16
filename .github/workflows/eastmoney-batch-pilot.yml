@@ -16,6 +16,14 @@ on:
         description: Concurrent requests (1-5)
         required: false
         default: '5'
+      offset:
+        description: Start offset in the sorted all-board universe
+        required: false
+        default: '0'
+      batch_size:
+        description: Number of consecutive securities in this batch (0 keeps even-board sampling)
+        required: false
+        default: '100'
 permissions:
   contents: read
 concurrency:
@@ -34,7 +42,7 @@ jobs:
         run: python -m pip install --upgrade pip akshare pandas requests
       - name: Run bounded historical backfill pilot
         run: |
-          python cloud_fetch/pilot_eastmoney_batch_backfill.py --limit-per-board "${{ inputs.limit_per_board || '15' }}" --workers "${{ inputs.workers || '5' }}"
+          python cloud_fetch/pilot_eastmoney_batch_backfill.py --limit-per-board "${{ inputs.limit_per_board || '15' }}" --workers "${{ inputs.workers || '5' }}" --offset "${{ inputs.offset || '0' }}" --batch-size "${{ inputs.batch_size || '100' }}"
       - name: Upload raw pilot data and coverage report
         if: always()
         uses: actions/upload-artifact@v4

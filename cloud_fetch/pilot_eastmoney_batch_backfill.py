@@ -112,8 +112,10 @@ def main():
     ap.add_argument("--limit-per-board",type=int,default=5)
     ap.add_argument("--workers",type=int,default=5)
     ap.add_argument("--timeout",type=int,default=20)
+    ap.add_argument("--offset",type=int,default=0)
+    ap.add_argument("--batch-size",type=int,default=0,help="Contiguous universe slice; 0 keeps the even-per-board pilot")
     args=ap.parse_args()
-    if args.limit_per_board<1 or args.workers<1 or args.workers>5:
+    if args.limit_per_board<1 or args.workers<1 or args.workers>5 or args.offset<0 or args.batch_size<0:
         raise ValueError("limit-per-board must be >=1; workers must be 1..5")
     OUT.mkdir(parents=True,exist_ok=True)
     selected=[]
@@ -160,10 +162,15 @@ def main():
     for board,rows in boards.items():
         selected.extend(sample_evenly(sorted(rows,key=lambda x:x["code"]),args.limit_per_board))
     selected=sorted(selected,key=lambda x:(x["board_source"],x["code"]))
+    if args.batch_size:
+        selected=selected[args.offset:args.offset+args.batch_size]
+        if not selected: raise ValueError(f"Empty universe slice: offset={args.offset}, batch_size={args.batch_size}")
     report={"retrieved_at_utc":datetime.now(timezone.utc).isoformat(),
             "scope":"bounded pilot only; no production publication",
             "universe_count":len(all_rows),"board_counts":{k:len(v) for k,v in boards.items()},
             "sample_count":len(selected),"limit_per_board":args.limit_per_board,
+            "universe_offset":args.offset,"batch_size":args.batch_size or None,
+            "batch_end_exclusive":args.offset+len(selected),
             "workers":args.workers,"results":[]}
     observations=[]
     started=time.monotonic()
