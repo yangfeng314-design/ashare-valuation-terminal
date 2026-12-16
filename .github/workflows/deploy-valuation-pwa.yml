@@ -40,6 +40,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Validate browser JavaScript
+        run: |
+          node --check web/app.js
+          node --check web/sw.js
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
