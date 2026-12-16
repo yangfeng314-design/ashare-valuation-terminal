@@ -159,13 +159,21 @@ def main():
         time.sleep(0.35)
     boards={}
     for row in all_rows.values():boards.setdefault(row["board_source"],[]).append(row)
-    for board,rows in boards.items():
-        ordered=sorted(rows,key=lambda x:x["code"])
-        selected.extend(ordered if args.batch_size else sample_evenly(ordered,args.limit_per_board))
-    selected=sorted(selected,key=lambda x:(x["board_source"],x["code"]))
+    ordered_by_board={board:sorted(rows,key=lambda x:x["code"]) for board,rows in boards.items()}
     if args.batch_size:
-        selected=selected[args.offset:args.offset+args.batch_size]
+        # Round-robin the exchange boards so every early batch tests all available boards.
+        interleaved=[]
+        max_len=max((len(rows) for rows in ordered_by_board.values()),default=0)
+        for idx in range(max_len):
+            for board in sorted(ordered_by_board):
+                if idx<len(ordered_by_board[board]):
+                    interleaved.append(ordered_by_board[board][idx])
+        selected=interleaved[args.offset:args.offset+args.batch_size]
         if not selected: raise ValueError(f"Empty universe slice: offset={args.offset}, batch_size={args.batch_size}")
+    else:
+        for board,rows in ordered_by_board.items():
+            selected.extend(sample_evenly(rows,args.limit_per_board))
+        selected=sorted(selected,key=lambda x:(x["board_source"],x["code"]))
     report={"retrieved_at_utc":datetime.now(timezone.utc).isoformat(),
             "scope":"bounded pilot only; no production publication",
             "universe_count":len(all_rows),"board_counts":{k:len(v) for k,v in boards.items()},
