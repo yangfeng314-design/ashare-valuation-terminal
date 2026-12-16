@@ -114,8 +114,9 @@ def main():
     ap.add_argument("--timeout",type=int,default=20)
     ap.add_argument("--offset",type=int,default=0)
     ap.add_argument("--batch-size",type=int,default=0,help="Contiguous universe slice; 0 keeps the even-per-board pilot")
+    ap.add_argument("--flush-rows",type=int,default=25000,help="Write CSV rows incrementally after this buffer size")
     args=ap.parse_args()
-    if args.limit_per_board<1 or args.workers<1 or args.workers>5 or args.offset<0 or args.batch_size<0:
+    if args.limit_per_board<1 or args.workers<1 or args.workers>5 or args.offset<0 or args.batch_size<0 or args.flush_rows<1000:
         raise ValueError("limit-per-board must be >=1; workers must be 1..5")
     OUT.mkdir(parents=True,exist_ok=True)
     selected=[]
@@ -181,28 +182,41 @@ def main():
             "universe_offset":args.offset,"batch_size":args.batch_size or None,
             "batch_end_exclusive":args.offset+len(selected),
             "workers":args.workers,"results":[]}
-    observations=[]
+    OUT.mkdir(parents=True,exist_ok=True)
+    csv_path=OUT/"eastmoney_pilot_history.csv"
+    observations_buffer=[]
+    rows_returned=0
+    duplicate_keys=0
     started=time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futures={pool.submit(fetch_one,item,args.timeout):item for item in selected}
-        for completed,future in enumerate(concurrent.futures.as_completed(futures),start=1):
-            result,rows=future.result()
-            report["results"].append(result);observations.extend(rows)
-            print("[{}/{}] {} {} {} rows={}".format(completed,len(futures),result.get("board"),result.get("code"),result.get("status"),result.get("returned_rows",0)),flush=True)
+    with csv_path.open("w",newline="",encoding="utf-8-sig") as csv_file:
+        writer=csv.DictWriter(csv_file,fieldnames=["code","name","board","date","close","pe_ttm","pe_static","pb_mrq"])
+        writer.writeheader()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures={pool.submit(fetch_one,item,args.timeout):item for item in selected}
+            for completed,future in enumerate(concurrent.futures.as_completed(futures),start=1):
+                result,rows=future.result()
+                report["results"].append(result)
+                observations_buffer.extend(rows)
+                rows_returned+=len(rows)
+                duplicate_keys+=int(result.get("duplicate_dates",0))
+                print("[{}/{}] {} {} {} rows={}".format(completed,len(futures),result.get("board"),result.get("code"),result.get("status"),result.get("returned_rows",0)),flush=True)
+                if len(observations_buffer)>=args.flush_rows:
+                    observations_buffer.sort(key=lambda x:(x["code"],x["date"]))
+                    writer.writerows(observations_buffer)
+                    csv_file.flush()
+                    observations_buffer.clear()
+        if observations_buffer:
+            observations_buffer.sort(key=lambda x:(x["code"],x["date"]))
+            writer.writerows(observations_buffer)
+            csv_file.flush()
     report["results"].sort(key=lambda x:(x["board"],x["code"]))
     report["elapsed_seconds"]=round(time.monotonic()-started,3)
     report["success_count"]=sum(x["status"]=="success" for x in report["results"])
     report["error_count"]=sum(x["status"]=="error" for x in report["results"])
     report["no_history_count"]=sum(x["status"]=="no_history" for x in report["results"])
     report["unsupported_count"]=sum(x["status"]=="unsupported_by_source" for x in report["results"])
-    report["rows_returned"]=len(observations)
-    report["duplicate_code_date_keys"]=len(observations)-len({(x["code"],x["date"]) for x in observations})
-    if observations:
-        observations.sort(key=lambda x:(x["code"],x["date"]))
-        csv_path=OUT/"eastmoney_pilot_history.csv"
-        with csv_path.open("w",newline="",encoding="utf-8-sig") as f:
-            writer=csv.DictWriter(f,fieldnames=["code","name","board","date","close","pe_ttm","pe_static","pb_mrq"])
-            writer.writeheader();writer.writerows(observations)
+    report["rows_returned"]=rows_returned
+    report["duplicate_code_date_keys"]=duplicate_keys
     report_path=OUT/"eastmoney_pilot_report.json"
     report_path.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps({k:v for k,v in report.items() if k!="results"},ensure_ascii=False,indent=2))

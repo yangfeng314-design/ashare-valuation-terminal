@@ -1,12 +1,5 @@
 name: Eastmoney all-market historical batch pilot
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'cloud_fetch/pilot_eastmoney_batch_backfill.py'
-      - '.github/workflows/eastmoney-batch-pilot.yml'
-      - 'cloud_fetch/probe_all_market_sources.py'
-      - 'cloud_fetch/build_all_market_payloads.py'
   workflow_dispatch:
     inputs:
       limit_per_board:
