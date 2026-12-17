@@ -18,7 +18,7 @@ concurrency:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
           python -c "import json; m=json.load(open('cloud_fetch/input/manifest.json',encoding='utf-8')); assert m['security_count'] >= 5000; print('Published securities:',m['security_count'])"
       - name: Probe BaoStock PE-TTM and PB-MRQ history
         run: |
-          python cloud_fetch/probe_baostock_all_market.py --sample-per-board 30 --start 2016-12-09 --end 2026-12-15
+          python cloud_fetch/probe_baostock_all_market.py --sample-per-board 60 --start 2016-12-09 --end 2026-12-15
       - name: Upload BaoStock pilot report and observations
         if: always()
         uses: actions/upload-artifact@v4

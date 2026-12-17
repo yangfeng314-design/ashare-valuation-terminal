@@ -170,7 +170,22 @@ def main() -> None:
         writer.writeheader()
         writer.writerows(observations)
 
+    board_summary = {}
+    for board in ("SH主板", "科创板", "深交所A股"):
+        subset = [row for row in results if row.get("board") == board]
+        starts = sorted(row["date_start"] for row in subset if row.get("date_start"))
+        board_summary[board] = {
+            "sample_count": len(subset),
+            "success_count": sum(row.get("status") == "success" for row in subset),
+            "full_10y_coverage_count": sum(row.get("full_10y_coverage", False) for row in subset),
+            "earliest_history_start": starts[0] if starts else None,
+            "latest_history_start": starts[-1] if starts else None,
+            "median_rows": sorted(row["returned_rows"] for row in subset if row.get("status") == "success")[len([row for row in subset if row.get("status") == "success"]) // 2] if any(row.get("status") == "success" for row in subset) else 0,
+            "valid_pe_ttm_observations": sum(row.get("valid_pe_ttm", 0) for row in subset),
+            "valid_pb_mrq_observations": sum(row.get("valid_pb_mrq", 0) for row in subset),
+        }
     report = {
+        "board_summary": board_summary,
         "retrieved_at_utc": datetime.now(timezone.utc).isoformat(),
         "scope": "balanced_SH_SZ_A_share_source_pilot",
         "provider": "BaoStock",
