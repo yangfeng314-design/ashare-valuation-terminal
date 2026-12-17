@@ -7,6 +7,7 @@ on:
       - 'web/**'
       - 'cloud_fetch/build_web_data.py'
       - 'cloud_fetch/build_sw_index_web_data.py'
+      - 'cloud_fetch/build_baostock_payloads.py'
       - 'cloud_fetch/refresh_sw_indices.py'
       - '.github/workflows/sw-index-daily-incremental.yml'
       - 'cloud_fetch/data/**'
@@ -16,7 +17,7 @@ on:
       - '.github/workflows/deploy-valuation-pwa.yml'
   workflow_dispatch:
   workflow_run:
-    workflows: ["Daily incremental valuation refresh - Siyuan Electric", "Daily incremental refresh - Shenwan market indices", "All-market historical backfill"]
+    workflows: ["Daily incremental valuation refresh - Siyuan Electric", "Daily incremental refresh - Shenwan market indices", "All-market historical backfill", "BaoStock all-market valuation source pilot"]
     types: [completed]
     branches: [main]
 
@@ -57,26 +58,17 @@ jobs:
         with:
           script: |
             const runs = await github.rest.actions.listWorkflowRuns({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: "all-market-full-backfill.yml",
-              status: "success",
-              per_page: 1
+              owner: context.repo.owner, repo: context.repo.repo,
+              workflow_id: "all-market-full-backfill.yml", status: "success", per_page: 1
             });
             const run = runs.data.workflow_runs[0];
-            if (!run) {
-              core.setOutput("run_id", "");
-              core.setOutput("artifact_name", "");
-            } else {
+            if (!run) { core.setOutput("run_id", ""); core.setOutput("artifact_name", ""); }
+            else {
               const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                run_id: run.id,
-                per_page: 100
+                owner: context.repo.owner, repo: context.repo.repo, run_id: run.id, per_page: 100
               });
               const artifact = artifacts.data.artifacts.find(x => x.name.startsWith("all-market-stock-payloads") && !x.expired);
-              core.setOutput("run_id", run.id.toString());
-              core.setOutput("artifact_name", artifact?.name || "");
+              core.setOutput("run_id", run.id.toString()); core.setOutput("artifact_name", artifact?.name || "");
             }
       - name: Download all-market stock payloads
         if: steps.all_market_run.outputs.run_id != '' && steps.all_market_run.outputs.artifact_name != ''
@@ -85,6 +77,32 @@ jobs:
           name: ${{ steps.all_market_run.outputs.artifact_name }}
           path: cloud_fetch/all_market_payloads
           run-id: ${{ steps.all_market_run.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Find latest successful BaoStock pilot
+        id: baostock_run
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner, repo: context.repo.repo,
+              workflow_id: "baostock-all-market-pilot.yml", status: "success", per_page: 1
+            });
+            const run = runs.data.workflow_runs[0];
+            if (!run) { core.setOutput("run_id", ""); core.setOutput("artifact_name", ""); }
+            else {
+              const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner, repo: context.repo.repo, run_id: run.id, per_page: 100
+              });
+              const artifact = artifacts.data.artifacts.find(x => x.name === "baostock-all-market-pilot" && !x.expired);
+              core.setOutput("run_id", run.id.toString()); core.setOutput("artifact_name", artifact?.name || "");
+            }
+      - name: Download BaoStock pilot observations
+        if: steps.baostock_run.outputs.run_id != '' && steps.baostock_run.outputs.artifact_name != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.baostock_run.outputs.artifact_name }}
+          path: cloud_fetch/baostock_pilot
+          run-id: ${{ steps.baostock_run.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Load persisted, validated daily history
         run: |
@@ -106,6 +124,9 @@ jobs:
           if [ -d cloud_fetch/all_market_payloads ]; then
             mkdir -p site/data/stocks
             cp -R cloud_fetch/all_market_payloads/. site/data/stocks/
+          fi
+          if [ -f cloud_fetch/baostock_pilot/baostock_pilot_history.csv ]; then
+            python cloud_fetch/build_baostock_payloads.py
           fi
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
