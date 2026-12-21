@@ -120,6 +120,7 @@ def main() -> None:
     parser.add_argument("--sample-per-board", type=int, default=30)
     parser.add_argument("--start", default="2016-12-09")
     parser.add_argument("--end", default=(date.today()).isoformat())
+    parser.add_argument("--previous-csv", default="cloud_fetch/baostock_pilot_previous/baostock_pilot_history.csv")
     args = parser.parse_args()
     if args.sample_per_board < 1 or args.start > args.end:
         raise ValueError("Invalid sample size or date range")
@@ -164,11 +165,31 @@ def main() -> None:
 
     csv_path = OUT / "baostock_pilot_history.csv"
     fields = ["code", "name", "board", "date", "close", "pe_ttm_baostock", "pb_mrq_baostock"]
-    observations.sort(key=lambda row: (row["code"], row["date"]))
+
+    # Carry forward the previous successful artifact, then upsert this run by
+    # (security code, trading date). New observations replace only the same
+    # source/date key; historical dates not fetched in this run are retained.
+    accumulated = {}
+    previous_path = Path(args.previous_csv)
+    if previous_path.exists():
+        with previous_path.open(encoding="utf-8-sig", newline="") as handle:
+            for old in csv.DictReader(handle):
+                key = (old.get("code", "").zfill(6), old.get("date", ""))
+                if key[0] and key[1]:
+                    accumulated[key] = {field: old.get(field) or None for field in fields}
+    for row in observations:
+        key = (row["code"].zfill(6), row["date"])
+        accumulated[key] = {field: row.get(field) for field in fields}
+    merged_observations = sorted(accumulated.values(), key=lambda row: (row["code"], row["date"]))
     with csv_path.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
-        writer.writerows(observations)
+        writer.writerows(merged_observations)
+    accumulated_codes = sorted({row["code"] for row in merged_observations})
+    accumulated_code_counts = {
+        code: sum(1 for row in merged_observations if row["code"] == code)
+        for code in accumulated_codes
+    }
 
     board_summary = {}
     for board in ("SH主板", "科创板", "深交所A股"):
@@ -200,7 +221,11 @@ def main() -> None:
         "no_history_count": sum(row["status"] == "no_history" for row in results),
         "error_count": sum(row["status"] == "error" for row in results),
         "duplicate_security_count": sum(row["status"] == "duplicate_dates" for row in results),
-        "rows_returned": len(observations),
+        "rows_returned_this_run": len(observations),
+        "accumulated_unique_security_count": len(accumulated_codes),
+        "accumulated_unique_code_date_rows": len(merged_observations),
+        "accumulated_rows_per_security_min": min(accumulated_code_counts.values()) if accumulated_code_counts else 0,
+        "accumulated_rows_per_security_max": max(accumulated_code_counts.values()) if accumulated_code_counts else 0,
         "full_10y_coverage_count": sum(row.get("full_10y_coverage", False) for row in results),
         "missing_values_filled": False,
         "static_pe": "not_provided_by_baostock_endpoint",
