@@ -20,6 +20,13 @@ def clean(value):
     except (TypeError, ValueError):
         return None
 
+def ten_year_threshold(day):
+    try:
+        return day.replace(year=day.year - 10)
+    except ValueError:
+        return day.replace(year=day.year - 10, day=28)
+
+
 def main():
     source = ROOT / "cloud_fetch" / "baostock_pilot" / "baostock_pilot_history.csv"
     output = ROOT / "site" / "data" / "stocks"
@@ -73,6 +80,20 @@ def main():
         except ValueError:
             threshold = end.replace(year=end.year-10, day=28)
         quality["full_10y_coverage"] = date.fromisoformat(ordered[0]["date"]) <= threshold
+        source_coverage = {}
+        for key in ("pe_ttm_baostock", "pb_mrq_baostock", "pe_ttm_eastmoney", "pe_static_eastmoney", "pb_mrq_eastmoney"):
+            valid_dates = [date.fromisoformat(r["date"]) for r in ordered if (r.get(key) or 0) > 0]
+            if valid_dates:
+                first, last = min(valid_dates), max(valid_dates)
+                source_coverage[key] = {
+                    "start": first.isoformat(),
+                    "end": last.isoformat(),
+                    "valid_observations": sum(1 for r in ordered if (r.get(key) or 0) > 0),
+                    "span_10y": first <= ten_year_threshold(last),
+                }
+            else:
+                source_coverage[key] = {"start": None, "end": None, "valid_observations": 0, "span_10y": False}
+        quality["source_coverage"] = source_coverage
         with gzip.open(path, "wt", encoding="utf-8", compresslevel=6) as handle:
             json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
         merged_count += 1

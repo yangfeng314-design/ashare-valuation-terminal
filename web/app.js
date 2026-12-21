@@ -210,7 +210,10 @@ function render() {
   $("statCount").textContent=st.valid.length.toLocaleString("zh-CN");
   $("legendText").textContent=sourceNames[source]+" · "+cfg.label;
   $("methodText").textContent=cfg.note;
-  $("methodMeta").textContent="有效样本 "+st.valid.length+" · 实际覆盖 "+(rows[0]?.date||"—")+" 至 "+(rows[rows.length-1]?.date||"—")+" · 仅按可用历史计算分位 · 缺失值不填充";
+  const sourceRows=dataset.records.filter(r=>{const v=metricValue(r,metric,source);return v!=null&&v>0;});
+  const sourceStart=sourceRows[0]?.date||null, sourceEnd=sourceRows[sourceRows.length-1]?.date||null;
+  const sourceSpan=sourceStart&&sourceEnd?(hasTenYearCoverage(sourceStart,sourceEnd)?"历史跨度满10年":"历史跨度不足10年"):"暂无有效历史";
+  $("methodMeta").textContent="当前区间有效样本 "+st.valid.length+" · "+sourceNames[source]+"该指标实际数据日期 "+(sourceStart||"—")+" 至 "+(sourceEnd||"—")+"（"+sourceSpan+"）· 分位仅按该来源可用正值计算 · 缺失值不填充";
   drawChart(rows,values);
   const r=getRange();
   $("startDate").value=r.start; $("endDate").value=r.end;

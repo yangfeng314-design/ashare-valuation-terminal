@@ -42,6 +42,14 @@ def provider_code(code: str) -> str:
     raise ValueError(f"BaoStock pilot excludes unsupported board/code: {code}")
 
 
+def ten_year_threshold(end_day: str) -> date:
+    end_date = date.fromisoformat(end_day)
+    try:
+        return end_date.replace(year=end_date.year - 10)
+    except ValueError:
+        return end_date.replace(year=end_date.year - 10, day=28)
+
+
 def numeric_valid(rows: list[dict], field: str) -> int:
     count = 0
     for row in rows:
@@ -95,7 +103,7 @@ def fetch_one(item: dict, start: str, end: str) -> tuple[dict, list[dict]]:
                 "duplicate_dates": 0,
                 "valid_pe_ttm": numeric_valid(rows, "peTTM"),
                 "valid_pb_mrq": numeric_valid(rows, "pbMRQ"),
-                "full_10y_coverage": min(dates) <= (date.fromisoformat(end).replace(year=date.fromisoformat(end).year - 10)).isoformat(),
+                "full_10y_coverage": min(dates) <= ten_year_threshold(max(dates)).isoformat(),
             })
             normalized = [{
                 "code": code,
