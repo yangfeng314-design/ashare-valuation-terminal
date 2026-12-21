@@ -2,13 +2,13 @@
   "security_code": "002028",
   "provider": "BaoStock",
   "mode": "incremental_overlap",
-  "updated_at_utc": "2026-12-18T12:09:26.443043+00:00",
-  "requested_start": "2026-12-06",
-  "requested_end": "2026-12-17",
-  "last_successful_trade_date": "2026-12-17",
-  "rows": 2434,
-  "fresh_rows_received": 9,
-  "duplicate_dates_removed": 8,
+  "updated_at_utc": "2026-12-21T12:16:37.897235+00:00",
+  "requested_start": "2026-12-07",
+  "requested_end": "2026-12-20",
+  "last_successful_trade_date": "2026-12-18",
+  "rows": 2435,
+  "fresh_rows_received": 10,
+  "duplicate_dates_removed": 9,
   "validation_passed": true,
   "missing_values_filled": false,
   "validation": {
@@ -16,47 +16,47 @@
     "security_code": "002028",
     "calendar": "exchange_calendars XSHG",
     "requested_start": "2016-12-09",
-    "requested_end": "2026-12-17",
+    "requested_end": "2026-12-20",
     "actual_start": "2016-12-09",
-    "actual_end": "2026-12-17",
-    "row_count": 2434,
-    "unique_dates": 2434,
-    "expected_exchange_sessions": 2434,
+    "actual_end": "2026-12-18",
+    "row_count": 2435,
+    "unique_dates": 2435,
+    "expected_exchange_sessions": 2435,
     "missing_exchange_sessions": [],
     "unexpected_dates": [],
     "duplicate_date_count": 0,
     "numeric_quality": {
       "close": {
-        "valid_count": 2434,
+        "valid_count": 2435,
         "missing_or_nonfinite_count": 0
       },
       "peTTM": {
-        "valid_count": 2434,
+        "valid_count": 2435,
         "missing_or_nonfinite_count": 0
       },
       "pbMRQ": {
-        "valid_count": 2434,
+        "valid_count": 2435,
         "missing_or_nonfinite_count": 0
       }
     },
     "valuation_statistics": {
       "peTTM": {
-        "positive_sample_count": 2434,
+        "positive_sample_count": 2435,
         "excluded_nonpositive_or_missing": 0,
-        "latest_positive_value": 23.843508,
-        "historical_percentile_le_latest_pct": 19.8439,
-        "p20": 23.863258000000002,
-        "p50": 27.793082499999997,
-        "p80": 38.138177
+        "latest_positive_value": 23.73812,
+        "historical_percentile_le_latest_pct": 19.2608,
+        "p20": 23.8617924,
+        "p50": 27.790694,
+        "p80": 38.135443
       },
       "pbMRQ": {
-        "positive_sample_count": 2434,
+        "positive_sample_count": 2435,
         "excluded_nonpositive_or_missing": 0,
-        "latest_positive_value": 4.563008,
-        "historical_percentile_le_latest_pct": 72.802,
-        "p20": 2.6846662,
-        "p50": 3.5339989999999997,
-        "p80": 4.843759
+        "latest_positive_value": 4.54284,
+        "historical_percentile_le_latest_pct": 72.5667,
+        "p20": 2.6857736,
+        "p50": 3.53409,
+        "p80": 4.842720000000001
       }
     },
     "errors": [],
