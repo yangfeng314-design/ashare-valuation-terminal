@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from collections import Counter
 import json
 import math
 import time
@@ -185,11 +186,9 @@ def main() -> None:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(merged_observations)
-    accumulated_codes = sorted({row["code"] for row in merged_observations})
-    accumulated_code_counts = {
-        code: sum(1 for row in merged_observations if row["code"] == code)
-        for code in accumulated_codes
-    }
+    counts = Counter(row["code"] for row in merged_observations)
+    accumulated_codes = sorted(counts)
+    accumulated_code_counts = dict(counts)
 
     board_summary = {}
     for board in ("SH主板", "科创板", "深交所A股"):
