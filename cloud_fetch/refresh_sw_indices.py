@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -38,11 +39,30 @@ def fetch_range(start: date, end: date) -> pd.DataFrame:
         hi = min(end, date(year, 12, 31))
         if lo > hi:
             continue
-        frame = ak.index_analysis_daily_sw(
-            symbol="市场表征",
-            start_date=lo.strftime("%Y%m%d"),
-            end_date=hi.strftime("%Y%m%d"),
-        )
+        frame = None
+        last_error = None
+        # The upstream Shenwan endpoint occasionally stalls. Retry transient
+        # request failures with bounded backoff; never fabricate a response.
+        for attempt in range(4):
+            try:
+                frame = ak.index_analysis_daily_sw(
+                    symbol="市场表征",
+                    start_date=lo.strftime("%Y%m%d"),
+                    end_date=hi.strftime("%Y%m%d"),
+                )
+                last_error = None
+                break
+            except Exception as exc:
+                last_error = exc
+                if attempt == 3:
+                    raise
+                delay = 5 * (attempt + 1)
+                print(f"Shenwan request failed for {lo}..{hi} "
+                      f"(attempt {attempt + 1}/4): {exc}; retrying in {delay}s",
+                      flush=True)
+                time.sleep(delay)
+        if last_error is not None:
+            raise last_error
         if frame is None or frame.empty:
             continue
         missing = [col for col in FIELDS if col not in frame.columns]
