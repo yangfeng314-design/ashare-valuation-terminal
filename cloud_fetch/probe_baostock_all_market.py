@@ -127,6 +127,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", default="cloud_fetch/input/manifest.json")
     parser.add_argument("--sample-per-board", type=int, default=30)
+    parser.add_argument("--include-codes", default="", help="Comma-separated priority security codes to include in addition to balanced board samples")
     parser.add_argument("--start", default="2016-12-09")
     parser.add_argument("--end", default=(date.today()).isoformat())
     parser.add_argument("--previous-csv", default="cloud_fetch/baostock_pilot_previous/baostock_pilot_history.csv")
@@ -152,6 +153,15 @@ def main() -> None:
     selected = []
     for board in ("SH主板", "科创板", "深交所A股"):
         selected.extend(sample_evenly(boards.get(board, []), args.sample_per_board))
+    selected_by_code = {item["code"]: item for item in selected}
+    eligible_by_code = {item["code"]: item for item in eligible}
+    priority_codes = sorted({code.strip().zfill(6) for code in args.include_codes.split(",") if code.strip()})
+    missing_priority_codes = [code for code in priority_codes if code not in eligible_by_code]
+    if missing_priority_codes:
+        raise RuntimeError(f"Priority codes missing from eligible manifest: {missing_priority_codes}")
+    for code in priority_codes:
+        selected_by_code[code] = eligible_by_code[code]
+    selected = sorted(selected_by_code.values(), key=lambda item: (item.get("board", ""), item["code"]))
     if not selected:
         raise RuntimeError("No BaoStock-eligible securities found in manifest")
 
@@ -221,6 +231,7 @@ def main() -> None:
         "eligible_security_count": len(eligible),
         "board_counts": {board: len(rows) for board, rows in boards.items()},
         "sample_per_board": args.sample_per_board,
+        "priority_included_codes": priority_codes,
         "sample_count": len(selected),
         "requested_start": args.start,
         "requested_end": args.end,
