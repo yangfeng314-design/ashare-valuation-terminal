@@ -2,11 +2,11 @@
   "security_code": "002028",
   "provider": "BaoStock",
   "mode": "incremental_overlap",
-  "updated_at_utc": "2026-12-23T12:12:30.371287+00:00",
-  "requested_start": "2026-12-11",
-  "requested_end": "2026-12-22",
-  "last_successful_trade_date": "2026-12-22",
-  "rows": 2437,
+  "updated_at_utc": "2026-12-24T12:12:07.670033+00:00",
+  "requested_start": "2026-12-12",
+  "requested_end": "2026-12-23",
+  "last_successful_trade_date": "2026-12-23",
+  "rows": 2438,
   "fresh_rows_received": 8,
   "duplicate_dates_removed": 7,
   "validation_passed": true,
@@ -16,47 +16,47 @@
     "security_code": "002028",
     "calendar": "exchange_calendars XSHG",
     "requested_start": "2016-12-09",
-    "requested_end": "2026-12-22",
+    "requested_end": "2026-12-23",
     "actual_start": "2016-12-09",
-    "actual_end": "2026-12-22",
-    "row_count": 2437,
-    "unique_dates": 2437,
-    "expected_exchange_sessions": 2437,
+    "actual_end": "2026-12-23",
+    "row_count": 2438,
+    "unique_dates": 2438,
+    "expected_exchange_sessions": 2438,
     "missing_exchange_sessions": [],
     "unexpected_dates": [],
     "duplicate_date_count": 0,
     "numeric_quality": {
       "close": {
-        "valid_count": 2437,
+        "valid_count": 2438,
         "missing_or_nonfinite_count": 0
       },
       "peTTM": {
-        "valid_count": 2437,
+        "valid_count": 2438,
         "missing_or_nonfinite_count": 0
       },
       "pbMRQ": {
-        "valid_count": 2437,
+        "valid_count": 2438,
         "missing_or_nonfinite_count": 0
       }
     },
     "valuation_statistics": {
       "peTTM": {
-        "positive_sample_count": 2437,
+        "positive_sample_count": 2438,
         "excluded_nonpositive_or_missing": 0,
-        "latest_positive_value": 23.698306,
-        "historical_percentile_le_latest_pct": 18.9988,
-        "p20": 23.8587276,
-        "p50": 27.787048,
-        "p80": 38.1306286
+        "latest_positive_value": 23.192443,
+        "historical_percentile_le_latest_pct": 15.7916,
+        "p20": 23.8531016,
+        "p50": 27.786409499999998,
+        "p80": 38.1285482
       },
       "pbMRQ": {
-        "positive_sample_count": 2437,
+        "positive_sample_count": 2438,
         "excluded_nonpositive_or_missing": 0,
-        "latest_positive_value": 4.535221,
-        "historical_percentile_le_latest_pct": 72.3841,
-        "p20": 2.6872256,
-        "p50": 3.534779,
-        "p80": 4.841650400000001
+        "latest_positive_value": 4.438412,
+        "historical_percentile_le_latest_pct": 70.2215,
+        "p20": 2.6875702,
+        "p50": 3.5350585,
+        "p80": 4.8416198
       }
     },
     "errors": [],
