@@ -15,7 +15,6 @@ on:
       - '.github/workflows/baostock-all-market-pilot.yml'
   schedule:
     - cron: '15 2 * * 6'
-  workflow_dispatch:
 
 permissions:
   actions: read
