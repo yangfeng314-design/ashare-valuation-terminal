@@ -128,12 +128,14 @@ def main() -> None:
     parser.add_argument("--manifest", default="cloud_fetch/input/manifest.json")
     parser.add_argument("--sample-per-board", type=int, default=30)
     parser.add_argument("--include-codes", default="", help="Comma-separated priority security codes to include in addition to balanced board samples")
+    parser.add_argument("--batch-index", type=int, default=0, help="Zero-based all-market batch index")
+    parser.add_argument("--batch-count", type=int, default=0, help="Partition each board into this many exhaustive batches; 0 keeps balanced sampling")
     parser.add_argument("--start", default="2016-12-09")
     parser.add_argument("--end", default=(date.today()).isoformat())
     parser.add_argument("--previous-csv", default="cloud_fetch/baostock_pilot_previous/baostock_pilot_history.csv")
     args = parser.parse_args()
-    if args.sample_per_board < 1 or args.start > args.end:
-        raise ValueError("Invalid sample size or date range")
+    if args.sample_per_board < 1 or args.start > args.end or args.batch_count < 0 or (args.batch_count and not 0 <= args.batch_index < args.batch_count):
+        raise ValueError("Invalid sample size, batch index/count, or date range")
 
     manifest_path = Path(args.manifest)
     if manifest_path.exists():
@@ -152,7 +154,13 @@ def main() -> None:
         boards.setdefault(item["board"], []).append(item)
     selected = []
     for board in ("SH主板", "科创板", "深交所A股"):
-        selected.extend(sample_evenly(boards.get(board, []), args.sample_per_board))
+        board_rows = sorted(boards.get(board, []), key=lambda item: item["code"])
+        if args.batch_count:
+            start_index = (args.batch_index * len(board_rows)) // args.batch_count
+            end_index = ((args.batch_index + 1) * len(board_rows)) // args.batch_count
+            selected.extend(board_rows[start_index:end_index])
+        else:
+            selected.extend(sample_evenly(board_rows, args.sample_per_board))
     selected_by_code = {item["code"]: item for item in selected}
     eligible_by_code = {item["code"]: item for item in eligible}
     priority_codes = sorted({code.strip().zfill(6) for code in args.include_codes.split(",") if code.strip()})
@@ -231,6 +239,8 @@ def main() -> None:
         "eligible_security_count": len(eligible),
         "board_counts": {board: len(rows) for board, rows in boards.items()},
         "sample_per_board": args.sample_per_board,
+        "batch_index": args.batch_index,
+        "batch_count": args.batch_count,
         "priority_included_codes": priority_codes,
         "sample_count": len(selected),
         "requested_start": args.start,

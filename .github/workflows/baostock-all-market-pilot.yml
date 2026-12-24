@@ -1,6 +1,13 @@
 name: BaoStock all-market valuation source pilot
 
 on:
+  workflow_dispatch:
+    inputs:
+      batch_index:
+        description: "全市场采集批次（0-7）"
+        required: false
+        default: "0"
+        type: string
   push:
     branches: [main]
     paths:
@@ -72,7 +79,13 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Probe BaoStock PE-TTM and PB-MRQ history
         run: |
-          python cloud_fetch/probe_baostock_all_market.py --sample-per-board 240 --include-codes 002028,600875,002625,603416,300832,688122,600905,002056 --start 2016-12-09 --end "$(date -u +%F)"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            BATCH_INDEX=$(( ($(date -u +%s) / 604800) % 8 ))
+          else
+            BATCH_INDEX="${{ github.event.inputs.batch_index || '0' }}"
+          fi
+          echo "Running exhaustive BaoStock batch ${BATCH_INDEX}/7"
+          python cloud_fetch/probe_baostock_all_market.py --batch-index "$BATCH_INDEX" --batch-count 8 --include-codes 002028,600875,002625,603416,300832,688122,600905,002056 --start 2016-12-09 --end "$(date -u +%F)"
       - name: Upload BaoStock pilot report and observations
         if: always()
         uses: actions/upload-artifact@v4
