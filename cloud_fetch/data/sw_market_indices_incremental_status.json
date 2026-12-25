@@ -1,11 +1,11 @@
 {
   "source": "AKShare index_analysis_daily_sw(symbol=市场表征)",
   "mode": "incremental_overlap",
-  "updated_at_utc": "2026-12-24T12:26:24.800633+00:00",
-  "requested_start": "2026-12-08",
-  "requested_end": "2026-12-23",
-  "last_source_date": "2026-12-23",
-  "rows": 21834,
+  "updated_at_utc": "2026-12-25T12:21:28.884634+00:00",
+  "requested_start": "2026-12-09",
+  "requested_end": "2026-12-24",
+  "last_source_date": "2026-12-24",
+  "rows": 21843,
   "fresh_rows_received": 108,
   "duplicate_keys_removed": 99,
   "index_count": 9,
@@ -14,92 +14,92 @@
     {
       "index_code": "801001",
       "index_name": "申万50",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2426,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2427,
+      "valid_pb": 2427
     },
     {
       "index_code": "801002",
       "index_name": "申万中小",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2426,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2427,
+      "valid_pb": 2427
     },
     {
       "index_code": "801003",
       "index_name": "申万Ａ指",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2426,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2427,
+      "valid_pb": 2427
     },
     {
       "index_code": "801005",
       "index_name": "申万创业",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2426,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2427,
+      "valid_pb": 2427
     },
     {
       "index_code": "801250",
       "index_name": "申万制造",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2417,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2418,
+      "valid_pb": 2427
     },
     {
       "index_code": "801260",
       "index_name": "申万消费",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2417,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2418,
+      "valid_pb": 2427
     },
     {
       "index_code": "801270",
       "index_name": "申万投资",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2417,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2418,
+      "valid_pb": 2427
     },
     {
       "index_code": "801280",
       "index_name": "申万服务",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2417,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2418,
+      "valid_pb": 2427
     },
     {
       "index_code": "801300",
       "index_name": "申万300指数",
-      "rows": 2426,
+      "rows": 2427,
       "date_min": "2016-12-09",
-      "date_max": "2026-12-23",
-      "unique_dates": 2426,
-      "valid_pe": 2425,
-      "valid_pb": 2426
+      "date_max": "2026-12-24",
+      "unique_dates": 2427,
+      "valid_pe": 2426,
+      "valid_pb": 2427
     }
   ]
 }
