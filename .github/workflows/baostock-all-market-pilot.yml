@@ -12,7 +12,6 @@ on:
     branches: [main]
     paths:
       - 'cloud_fetch/probe_baostock_all_market.py'
-      - '.github/workflows/baostock-all-market-pilot.yml'
   schedule:
     - cron: '15 2 * * 6'
 
@@ -79,7 +78,13 @@ jobs:
       - name: Probe BaoStock PE-TTM and PB-MRQ history
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            BATCH_INDEX=$(( ($(date -u +%s) / 604800) % 8 ))
+            # Batch 0 was run manually on 2026-12-24. Anchor the weekly
+            # rotation to the first scheduled run so batches 1-7 are not
+            # skipped by Unix-week modulo arithmetic.
+            ANCHOR_EPOCH=$(date -u -d '2026-12-26T02:15:00Z' +%s)
+            NOW_EPOCH=$(date -u +%s)
+            WEEKS_ELAPSED=$(( (NOW_EPOCH - ANCHOR_EPOCH) / 604800 ))
+            BATCH_INDEX=$(( (1 + WEEKS_ELAPSED) % 8 ))
           else
             BATCH_INDEX="${{ github.event.inputs.batch_index || '0' }}"
           fi
