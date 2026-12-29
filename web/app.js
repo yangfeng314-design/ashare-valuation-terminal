@@ -68,9 +68,20 @@ function stats(rows, m, s) {
   const valid = rows.map(r=>metricValue(r,m,s)).filter(v=>v != null && v > 0);
   if (!valid.length) return {valid:[],min:null,med:null,max:null,percentile:null,last:null};
   const last = valid[valid.length-1];
+  return { valid, min:Math.min(...valid), med:median(valid), max:Math.max(...valid), percentile:null, last };
+}
+function trailingTenYearPercentile(allRows, asOfDate, value, valueGetter) {
+  if (value == null || !asOfDate) return { percentile:null, count:0, start:null, end:asOfDate||null };
+  const startDate = dateObj(asOfDate);
+  startDate.setUTCFullYear(startDate.getUTCFullYear()-10);
+  const start = iso(startDate);
+  const valid = allRows
+    .filter(row=>row.date>=start && row.date<=asOfDate)
+    .map(valueGetter)
+    .filter(v=>v!=null && v>0);
   return {
-    valid, min:Math.min(...valid), med:median(valid), max:Math.max(...valid),
-    percentile: valid.filter(v=>v<=last).length/valid.length*100, last
+    percentile: valid.length ? valid.filter(v=>v<=value).length/valid.length*100 : null,
+    count:valid.length, start, end:asOfDate
   };
 }
 function getRange() {
@@ -200,6 +211,12 @@ function renderCards() {
 function render() {
   const cfg=configs[metric], rows=rowsInRange(), values=rows.map(r=>metricValue(r));
   const st=stats(rows,metric,source);
+  const asOfRow=[...rows].reverse().find(row=>{const v=metricValue(row,metric,source);return v!=null&&v>0;});
+  const percentileWindow=trailingTenYearPercentile(
+    dataset.records, asOfRow?.date, st.last,
+    row=>metricValue(row,metric,source)
+  );
+  st.percentile=percentileWindow.percentile;
   $("chartMetricLabel").textContent=cfg.label;
   $("chartCurrent").textContent=format(st.last);
   $("chartSource").textContent=sourceNames[source];
@@ -213,7 +230,7 @@ function render() {
   const sourceRows=dataset.records.filter(r=>{const v=metricValue(r,metric,source);return v!=null&&v>0;});
   const sourceStart=sourceRows[0]?.date||null, sourceEnd=sourceRows[sourceRows.length-1]?.date||null;
   const sourceSpan=sourceStart&&sourceEnd?(hasTenYearCoverage(sourceStart,sourceEnd)?"历史跨度满10年":"历史跨度不足10年"):"暂无有效历史";
-  $("methodMeta").textContent="当前区间有效样本 "+st.valid.length+" · "+sourceNames[source]+"该指标实际数据日期 "+(sourceStart||"—")+" 至 "+(sourceEnd||"—")+"（"+sourceSpan+"）· 分位仅按该来源可用正值计算 · 缺失值不填充";
+  $("methodMeta").textContent="当前图表区间有效样本 "+st.valid.length+" · "+sourceNames[source]+"该指标实际数据日期 "+(sourceStart||"—")+" 至 "+(sourceEnd||"—")+"（"+sourceSpan+"）· 截至 "+(percentileWindow.end||"—")+" 的近10年分位，样本 "+percentileWindow.count+" · 仅按该来源可用正值计算 · 缺失值不填充";
   drawChart(rows,values);
   const r=getRange();
   $("startDate").value=r.start; $("endDate").value=r.end;
@@ -329,12 +346,15 @@ function renderIndexPanel(){
   const rows=indexRows(), key=indexMetric, valid=rows.map(r=>num(r[key])).filter(v=>v!=null&&v>0);
   const latest=[...rows].reverse().find(r=>num(r[key])!=null&&num(r[key])>0);
   const current=latest?num(latest[key]):null;
-  const pct=current==null||!valid.length?null:valid.filter(v=>v<=current).length/valid.length*100;
+  const percentileWindow=trailingTenYearPercentile(
+    selectedIndex.records, latest?.date, current, row=>num(row[key])
+  );
+  const pct=percentileWindow.percentile;
   $("indexMetricLabel").textContent=indexMetric.toUpperCase();
   $("indexCurrent").textContent=current==null?"—":current.toFixed(2)+"倍";
   $("indexPercentile").textContent=pct==null?"暂无":pct.toFixed(1)+"%";
   $("indexLegend").textContent=selectedIndex.name+" · "+indexMetric.toUpperCase();
-  $("indexMeta").textContent="指数代码 "+selectedIndex.code+" · "+selectedIndex.quality.rows.toLocaleString("zh-CN")+" 条记录 · PE有效 "+selectedIndex.quality.valid_pe+" · PB有效 "+selectedIndex.quality.valid_pb+" · 区间样本 "+valid.length+" · "+selectedIndex.date_range.start+" 至 "+selectedIndex.date_range.end+" · 数据源：申万市场表征 · 缺失值不填充";
+  $("indexMeta").textContent="指数代码 "+selectedIndex.code+" · "+selectedIndex.quality.rows.toLocaleString("zh-CN")+" 条记录 · PE有效 "+selectedIndex.quality.valid_pe+" · PB有效 "+selectedIndex.quality.valid_pb+" · 图表区间样本 "+valid.length+" · 截至 "+(percentileWindow.end||"—")+" 的近10年分位样本 "+percentileWindow.count+" · "+selectedIndex.date_range.start+" 至 "+selectedIndex.date_range.end+" · 数据源：申万市场表征 · 缺失值不填充";
   drawIndexChart(rows,key);
 }
 function initIndexPanel(){
