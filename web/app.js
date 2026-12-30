@@ -203,9 +203,13 @@ function renderCards() {
   mappings.forEach(([m,valueId,pctId,defaultSource])=>{
     const all=dataset.records;
     const s = configs[m].keys[preferred] ? preferred : defaultSource;
-    const st=stats(all,m,s);
-    $(valueId).textContent=format(st.last);
-    $(pctId).textContent=st.percentile==null?"暂无分位":st.percentile.toFixed(1)+"%";
+    const latestRow=[...all].reverse().find(row=>{const v=metricValue(row,m,s);return v!=null&&v>0;});
+    const latestValue=latestRow?metricValue(latestRow,m,s):null;
+    const percentile=trailingTenYearPercentile(
+      all, latestRow?.date, latestValue, row=>metricValue(row,m,s)
+    ).percentile;
+    $(valueId).textContent=format(latestValue);
+    $(pctId).textContent=percentile==null?"暂无分位":percentile.toFixed(1)+"%";
   });
 }
 function render() {
